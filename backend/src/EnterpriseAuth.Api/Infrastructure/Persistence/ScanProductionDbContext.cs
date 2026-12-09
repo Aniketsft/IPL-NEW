@@ -42,6 +42,10 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
         public DbSet<StagingCreditNoteLine> StagingCreditNoteLines { get; set; }
         public DbSet<StagingCreditNoteRefund> StagingCreditNoteRefunds { get; set; }
 
+        // --- EOD ZGAS ACCOUNTING RUNS ---
+        public DbSet<SalesEodZgasRun> SalesEodZgasRuns { get; set; }
+        public DbSet<SalesEodZgasBatch> SalesEodZgasBatches { get; set; }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
@@ -246,6 +250,29 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                 entity.HasKey(e => e.Id);
                 entity.HasIndex(e => new { e.DocumentNo, e.CreatedAt })
                     .HasDatabaseName("IX_HepFiscalFailureLogs_Doc_Created");
+            });
+
+            // SalesEodZgasRuns (Per-device once-per-day EOD ZGAS + Print Lock)
+            modelBuilder.Entity<SalesEodZgasRun>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => new { e.EodDate, e.DeviceId })
+                    .IsUnique()
+                    .HasDatabaseName("UQ_SalesEodZgasRuns_Date_Device");
+                entity.HasMany(e => e.Batches)
+                    .WithOne(b => b.Run)
+                    .HasForeignKey(b => b.RunId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // SalesEodZgasBatches (1 batch = 1 multi-line ZGAS SOAP per transaction type)
+            modelBuilder.Entity<SalesEodZgasBatch>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.TotalAmount).HasPrecision(18, 4);
+                entity.HasIndex(e => new { e.RunId, e.GroupKey })
+                    .IsUnique()
+                    .HasDatabaseName("UQ_SalesEodZgasBatches_Run_Group");
             });
         }
     }

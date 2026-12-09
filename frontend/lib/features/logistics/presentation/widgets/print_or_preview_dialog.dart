@@ -15,6 +15,12 @@ class PrintOrPreviewDialog {
     String? subtitle,
     required Future<Uint8List> Function() onGeneratePdf,
     String? documentName,
+    String? documentKey,
+    String documentType = 'DOCUMENT',
+    bool allowPrint = true,
+    bool? forceDuplicate,
+    int? copyNumber,
+    Future<void> Function()? onPrintSucceeded,
   }) async {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -85,6 +91,7 @@ class PrintOrPreviewDialog {
               ),
               const SizedBox(height: 20),
               // Option 1: Print via Bluetooth
+              if (allowPrint) ...[
               InkWell(
                 onTap: () => Navigator.pop(ctx, DocumentOutputAction.printBluetooth),
                 borderRadius: BorderRadius.circular(12),
@@ -117,7 +124,9 @@ class PrintOrPreviewDialog {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Print via Bluetooth Printer',
+                              (forceDuplicate == true)
+                                  ? 'Reprint Duplicate via Bluetooth'
+                                  : 'Print via Bluetooth Printer',
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
@@ -126,7 +135,9 @@ class PrintOrPreviewDialog {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'Send receipt directly to paired mobile thermal printer',
+                              (forceDuplicate == true)
+                                  ? 'Prints with *** DUPLICATE *** watermark on thermal slip'
+                                  : 'Send receipt directly to paired mobile thermal printer',
                               style: TextStyle(
                                 fontSize: 11,
                                 color: isDark ? Colors.white60 : Colors.black54,
@@ -141,6 +152,7 @@ class PrintOrPreviewDialog {
                 ),
               ),
               const SizedBox(height: 12),
+              ],
               // Option 2: Preview PDF
               InkWell(
                 onTap: () => Navigator.pop(ctx, DocumentOutputAction.previewPdf),
@@ -240,6 +252,12 @@ class PrintOrPreviewDialog {
             builder: (_) => PdfPreviewScreen(
               title: title,
               pdfBytes: pdfBytes,
+              allowPrint: allowPrint,
+              documentKey: documentKey,
+              documentType: documentType,
+              forceDuplicate: forceDuplicate,
+              copyNumber: copyNumber,
+              onPrintSucceeded: onPrintSucceeded,
             ),
           ),
         );
@@ -250,10 +268,17 @@ class PrintOrPreviewDialog {
             duration: Duration(seconds: 1),
           ),
         );
-        await PrinterService.instance.printPdfViaBluetooth(
+        final ok = await PrinterService.instance.printPdfViaBluetooth(
           pdfBytes: pdfBytes,
           documentName: docName,
+          documentKey: documentKey,
+          documentType: documentType,
+          forceDuplicate: forceDuplicate,
+          copyNumber: copyNumber,
         );
+        if (ok && onPrintSucceeded != null) {
+          await onPrintSucceeded();
+        }
       }
     } catch (e) {
       if (context.mounted) {

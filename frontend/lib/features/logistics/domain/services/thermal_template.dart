@@ -185,6 +185,17 @@ class ThermalDoc {
     line(' ${l(label, cols - 2 - value.length - 1)} ${clean(value)}', bold: bold);
   }
 
+  /// Prominent banner stamped on any 2nd+ printout (reprint).
+  void duplicateBanner({int? copyNumber}) {
+    rule('=');
+    final label = (copyNumber != null && copyNumber > 1)
+        ? '*** DUPLICATE (COPY #$copyNumber) ***'
+        : '*** DUPLICATE ***';
+    center(label, bold: true);
+    rule('=');
+    blank();
+  }
+
   /// Standard company header shared by invoice / credit note / receipt docs.
   void companyHeader({bool withAddress = true}) {
     center(ThermalCompany.name, bold: true);

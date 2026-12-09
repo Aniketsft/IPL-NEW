@@ -366,3 +366,17 @@ C:\Users\Aniket\.gemini\antigravity\brain\8ffa533c-5ece-4c65-bfca-38b99d199362\s
 C:\Users\Aniket\.gemini\antigravity\brain\8ffa533c-5ece-4c65-bfca-38b99d199362\scratch\unit-tests\EnterpriseAuth.UnitTests.runtimeconfig.json
 C:\Users\Aniket\.gemini\antigravity\brain\8ffa533c-5ece-4c65-bfca-38b99d199362\scratch\unit-tests\EnterpriseAuth.UnitTests.dll
 C:\Users\Aniket\.gemini\antigravity\brain\8ffa533c-5ece-4c65-bfca-38b99d199362\scratch\unit-tests\EnterpriseAuth.UnitTests.pdb
+C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\scratch\test_build\EnterpriseAuth.Api.deps.json
+C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\scratch\test_build\EnterpriseAuth.Api.runtimeconfig.json
+C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\scratch\test_build\appsettings.Development.json
+C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\scratch\test_build\appsettings.json
+C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\scratch\test_build\EnterpriseAuth.Api.staticwebassets.endpoints.json
+C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\scratch\test_build\EnterpriseAuth.Api.exe
+C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\scratch\test_build\testhost.dll
+C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\scratch\test_build\xunit.abstractions.dll
+C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\scratch\test_build\testhost.exe
+C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\scratch\test_build\xunit.runner.visualstudio.testadapter.dll
+C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\scratch\test_build\EnterpriseAuth.UnitTests.deps.json
+C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\scratch\test_build\EnterpriseAuth.UnitTests.runtimeconfig.json
+C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\scratch\test_build\EnterpriseAuth.UnitTests.dll
+C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\scratch\test_build\EnterpriseAuth.UnitTests.pdb

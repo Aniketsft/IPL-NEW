@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'secure_storage_service.dart';
 import 'config/api_config.dart';
 import 'services/device_info_service.dart';
+import 'services/backend_connectivity_service.dart';
 
 bool isTokenExpired(String token) {
   if (token.startsWith('OFFLINE_SESSION_')) return false; // Offline session governed by AuthConfig.offlineLoginWindow
@@ -105,7 +106,27 @@ class NetworkService {
           
           return handler.next(options);
         },
+        onResponse: (response, handler) {
+          BackendConnectivityService.instance.reportOnline();
+          return handler.next(response);
+        },
         onError: (DioException e, handler) async {
+          if (e.response != null) {
+            final sc = e.response!.statusCode ?? 0;
+            if (sc == 502 || sc == 503 || sc == 504) {
+              BackendConnectivityService.instance.reportOffline();
+            } else {
+              BackendConnectivityService.instance.reportOnline();
+            }
+          } else if (e.type == DioExceptionType.connectionTimeout ||
+              e.type == DioExceptionType.receiveTimeout ||
+              e.type == DioExceptionType.sendTimeout ||
+              (e.type == DioExceptionType.connectionError &&
+                  !(e.error?.toString().contains('offline mode') == true ||
+                      e.error?.toString().contains('Token expired locally') == true))) {
+            BackendConnectivityService.instance.reportOffline();
+          }
+
           if (e.response?.statusCode == 403) {
             final data = e.response?.data;
             if (data is Map && data['error'] == 'DEVICE_LICENSE_SUSPENDED') {

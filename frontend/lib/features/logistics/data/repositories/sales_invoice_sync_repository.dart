@@ -821,9 +821,12 @@ class SalesInvoiceSyncRepository {
             'qrTransactionRef': p['qrTransactionRef'],
             'siteCode': p['siteCode'] ?? siteCode,
             'company': p['company'] ?? '',
+            'currency': p['currency'] ?? 'MUR',
             'createdAt': p['createdAt'],
             'userName': p['userName'],
-            'deviceId': p['deviceId'],
+            'deviceId': (p['deviceId']?.toString().isNotEmpty == true)
+                ? p['deviceId']
+                : DeviceInfoService.instance.deviceId,
           }).toList();
 
           final payResponse = await _dio.post('SalesInvoice/open-invoices/payments/sync', data: paymentsPayload);

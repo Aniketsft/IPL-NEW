@@ -38,10 +38,15 @@ class SalesInvoicePdfService {
     String? salesman,
     String? storeCode,
     DateTime? printedAt,
+    bool isDuplicate = false,
+    int? copyNumber,
   }) {
     final d = ThermalDoc();
     final credit = isCreditSale(paymentMethod, paymentStatus);
 
+    if (isDuplicate) {
+      d.duplicateBanner(copyNumber: copyNumber);
+    }
     d.companyHeader();
     d.center('${credit ? 'CREDIT' : 'CASH'} SALES', bold: true);
     d.center('VAT INVOICE', bold: true);
@@ -121,6 +126,8 @@ class SalesInvoicePdfService {
     String? salesman,
     String? storeCode,
     DateTime? printedAt,
+    bool isDuplicate = false,
+    int? copyNumber,
   }) =>
       buildInvoiceDoc(
         invoiceId: invoiceId,
@@ -140,12 +147,16 @@ class SalesInvoicePdfService {
         salesman: salesman,
         storeCode: storeCode,
         printedAt: printedAt,
+        isDuplicate: isDuplicate,
+        copyNumber: copyNumber,
       ).build();
 
   /// Customer goods return voucher (A / R / Q status receipt).
   Future<Uint8List> generateCustomerReturnPdf({
     PdfPageFormat? pageFormat,
     required CreditNoteModel returnModel,
+    bool isDuplicate = false,
+    int? copyNumber,
   }) async {
     final d = ThermalDoc();
 
@@ -160,6 +171,9 @@ class SalesInvoicePdfService {
         .toList();
     final totalUnits = returnModel.lines.fold(0.0, (s, i) => s + i.quantity);
 
+    if (isDuplicate) {
+      d.duplicateBanner(copyNumber: copyNumber);
+    }
     d.companyHeader();
     d.center('CUSTOMER GOODS RETURN VOUCHER', bold: true);
     d.center('STATUS BREAKDOWN (A / R / Q)');

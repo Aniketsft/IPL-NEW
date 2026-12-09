@@ -207,6 +207,22 @@ class _UserManagementScreenState extends State<UserManagementScreen>
       iconColor: Color(0xFF0096C7),
     ),
     PermissionNode(
+      label: 'End of Day (X3 GL)',
+      moduleId: 'logistics.sales.eod_zgas',
+      category: 'sales',
+      description: 'Run daily ZGAS accounting SOAP to Sage X3 and original EOD printout (once per day per device)',
+      icon: Icons.account_balance_rounded,
+      iconColor: Color(0xFF10B981),
+    ),
+    PermissionNode(
+      label: 'EOD Reprint',
+      moduleId: 'logistics.sales.eod_reprint',
+      category: 'sales',
+      description: 'Authorize duplicate reprinting of an already-printed End of Day report',
+      icon: Icons.print_rounded,
+      iconColor: Color(0xFFF59E0B),
+    ),
+    PermissionNode(
       label: 'Supervisor Override OTP',
       moduleId: 'logistics.otp_generation',
       category: 'sales',

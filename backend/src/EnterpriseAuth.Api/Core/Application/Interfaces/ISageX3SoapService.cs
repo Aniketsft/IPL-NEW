@@ -47,5 +47,17 @@ namespace EnterpriseAuth.Api.Core.Application.Interfaces
         /// Physically intakes returned stock into inventory with distinct 'A' (Active) and 'Q' (Quarantine) status routing.
         /// </summary>
         Task<X3ImportResult> ImportMiscReceiptAsync(StagingSalesInvoiceHeader header, List<StagingSalesInvoiceLine> lines);
+
+        /// <summary>
+        /// Strictly resolves the Financial Site (FCY) for a site code without silent fallbacks.
+        /// Throws InvalidOperationException if the site is empty, ALL, or unrecognized in Sage X3 FACILITY.
+        /// </summary>
+        Task<string> ResolveStrictFinancialSiteAsync(string? rawSite);
+
+        /// <summary>
+        /// Imports one multi-line General Ledger accounting voucher into Sage X3 via AOWSIMPORT using the ZGAS template.
+        /// Uses Option A (1 summary Cash/Bank GL offset line per GL account + N individual Customer AR lines) with strict zero-fallback validation.
+        /// </summary>
+        Task<X3ImportResult> ImportAccountingEntryBatchZgasAsync(ZgasBatchRequest batchRequest);
     }
 }

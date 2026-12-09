@@ -695,15 +695,17 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
             {
                 using IDbConnection db = new SqlConnection(_connectionString);
                 string sinvoiceSql = $@"
-                    SELECT LTRIM(RTRIM(NUM_0)) AS DocId
-                    FROM {_syncSettings.X3DatabaseName}.{schema}.SINVOICE WITH (NOLOCK)
-                    WHERE NUM_0 LIKE 'H%'
-                      AND (@SiteCode = '' OR LTRIM(RTRIM(SALFCY_0)) = @SiteCode)
+                    SELECT LTRIM(RTRIM(H.NUM_0)) AS DocId
+                    FROM {_syncSettings.X3DatabaseName}.{schema}.SINVOICE H WITH (NOLOCK)
+                    LEFT JOIN {_syncSettings.X3DatabaseName}.{schema}.SINVOICEV V WITH (NOLOCK) ON H.NUM_0 = V.NUM_0
+                    WHERE H.NUM_0 LIKE 'H%'
+                      AND (@SiteCode = '' OR LTRIM(RTRIM(H.FCY_0)) = @SiteCode OR LTRIM(RTRIM(V.SALFCY_0)) = @SiteCode)
                     UNION
-                    SELECT LTRIM(RTRIM(INVREF_0)) AS DocId
-                    FROM {_syncSettings.X3DatabaseName}.{schema}.SINVOICE WITH (NOLOCK)
-                    WHERE INVREF_0 LIKE 'H%'
-                      AND (@SiteCode = '' OR LTRIM(RTRIM(SALFCY_0)) = @SiteCode);";
+                    SELECT LTRIM(RTRIM(V.INVREF_0)) AS DocId
+                    FROM {_syncSettings.X3DatabaseName}.{schema}.SINVOICEV V WITH (NOLOCK)
+                    LEFT JOIN {_syncSettings.X3DatabaseName}.{schema}.SINVOICE H WITH (NOLOCK) ON V.NUM_0 = H.NUM_0
+                    WHERE V.INVREF_0 LIKE 'H%'
+                      AND (@SiteCode = '' OR LTRIM(RTRIM(V.SALFCY_0)) = @SiteCode OR LTRIM(RTRIM(H.FCY_0)) = @SiteCode);";
 
                 var sinvoiceIds = await db.QueryAsync<string>(sinvoiceSql, new { SiteCode = cleanSite });
                 foreach (var id in sinvoiceIds)

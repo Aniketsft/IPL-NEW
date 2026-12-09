@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using System.Xml.XPath;
+using EnterpriseAuth.Api.Core.Application.Common;
 using EnterpriseAuth.Api.Core.Application.DTOs;
 using EnterpriseAuth.Api.Core.Application.Interfaces;
 using EnterpriseAuth.Api.Core.Domain.Entities;
@@ -3346,6 +3347,314 @@ namespace EnterpriseAuth.Api.Core.Application.Services
 
             await InsertSoapAuditAsync("ImportPayment", result.Identifier, soapReq, soapResp, parsedResult.Success, parsedResult.Success ? null : string.Join(" | ", parsedResult.Messages));
             return parsedResult;
+        }
+
+        public async Task<string> ResolveStrictFinancialSiteAsync(string? rawSite)
+        {
+            if (string.IsNullOrWhiteSpace(rawSite))
+            {
+                throw new InvalidOperationException("ZGAS validation failed: Financial Site (SalesSite/FCY) is missing.");
+            }
+
+            string cleanSite = rawSite.Trim().ToUpperInvariant();
+            if (string.Equals(cleanSite, "ALL", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("ZGAS validation failed: Site cannot be 'ALL'. An exact Sage X3 Financial Site (FCY) is required.");
+            }
+
+            string schema = ResolveX3Schema();
+            try
+            {
+                using var connection = new SqlConnection(_innodisConnectionString);
+                string sql = $@"
+                    SELECT TOP 1
+                        LTRIM(RTRIM(COALESCE(NULLIF(LTRIM(RTRIM(f.FINRSPFCY_0)), ''), f.FCY_0))) AS Financial_Sales_Site_Code
+                    FROM x3.{schema}.FACILITY f WITH (NOLOCK)
+                    WHERE LTRIM(RTRIM(f.FCY_0)) = @SiteCode;";
+
+                var finSite = await connection.QueryFirstOrDefaultAsync<string>(sql, new { SiteCode = cleanSite });
+                if (!string.IsNullOrWhiteSpace(finSite))
+                {
+                    return finSite.Trim().ToUpperInvariant();
+                }
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException($"ZGAS validation failed: Could not verify Financial Site '{cleanSite}' against x3.{schema}.FACILITY ({ex.Message}).", ex);
+            }
+
+            throw new InvalidOperationException($"ZGAS validation failed: Site '{cleanSite}' was not found in x3.{schema}.FACILITY.");
+        }
+
+        private static string SanitizeZgasText(string? input, int maxLength)
+        {
+            if (string.IsNullOrWhiteSpace(input)) return string.Empty;
+            var cleaned = input
+                .Replace(",", " ")
+                .Replace("|", " ")
+                .Replace("\"", " ")
+                .Replace(";", " ")
+                .Replace("\r", " ")
+                .Replace("\n", " ");
+            cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @"\s+", " ").Trim();
+            return cleaned.Length > maxLength ? cleaned.Substring(0, maxLength).Trim() : cleaned;
+        }
+
+        public async Task<X3ImportResult> ImportAccountingEntryBatchZgasAsync(ZgasBatchRequest batchRequest)
+        {
+            var result = new X3ImportResult();
+            if (batchRequest == null)
+            {
+                result.Success = false;
+                result.TechnicalError = "ZGAS validation failed: Batch request is null.";
+                return result;
+            }
+
+            string auditId = $"{batchRequest.AccountingDate}_{batchRequest.FinancialSite}_{batchRequest.TransactionType}";
+            result.Identifier = auditId;
+
+            // Strict zero-fallback configuration validation
+            var zgasConfig = _configuration.GetSection("ZgasGlMapping").Get<ZgasGlMappingSettings>();
+            if (zgasConfig == null)
+            {
+                result.Success = false;
+                result.TechnicalError = "ZGAS validation failed: 'ZgasGlMapping' configuration section is missing in appsettings.json.";
+                return result;
+            }
+
+            var validationErrors = new List<string>();
+            if (zgasConfig.LedgerType <= 0)
+                validationErrors.Add("ZgasGlMapping:LedgerType must be > 0.");
+            if (string.IsNullOrWhiteSpace(zgasConfig.CustomerCollectiveCode))
+                validationErrors.Add("ZgasGlMapping:CustomerCollectiveCode (SAC) is required.");
+            if (string.IsNullOrWhiteSpace(zgasConfig.CustomerControlAccount))
+                validationErrors.Add("ZgasGlMapping:CustomerControlAccount (ACC) is required.");
+            if (string.IsNullOrWhiteSpace(batchRequest.EntryType))
+                validationErrors.Add("Header EntryType (TYP) is required.");
+            if (string.IsNullOrWhiteSpace(batchRequest.Journal))
+                validationErrors.Add("Header Journal (JOU) is required.");
+            if (string.IsNullOrWhiteSpace(batchRequest.FinancialSite))
+                validationErrors.Add("Header FinancialSite (FCY) is required.");
+            if (string.IsNullOrWhiteSpace(batchRequest.Currency))
+                validationErrors.Add("Header Currency (CUR) is required.");
+            if (string.IsNullOrWhiteSpace(batchRequest.AccountingDate) ||
+                batchRequest.AccountingDate.Length != 8 ||
+                !DateTime.TryParseExact(batchRequest.AccountingDate, "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
+                validationErrors.Add($"Header AccountingDate (ACCDAT) '{batchRequest.AccountingDate}' must be a valid yyyyMMdd date.");
+            if (batchRequest.Lines == null || batchRequest.Lines.Count == 0)
+                validationErrors.Add("Batch must contain at least one transaction line.");
+
+            if (batchRequest.Lines != null)
+            {
+                for (int i = 0; i < batchRequest.Lines.Count; i++)
+                {
+                    var line = batchRequest.Lines[i];
+                    if (string.IsNullOrWhiteSpace(line.CustomerCode))
+                        validationErrors.Add($"PaymentId {line.PaymentId}: CustomerCode (BPR) is missing.");
+                    if (string.IsNullOrWhiteSpace(line.MethodGlAccount))
+                        validationErrors.Add($"PaymentId {line.PaymentId}: GL Account (ACC) is unmapped for method '{line.PaymentMethod}'.");
+                    if (line.Amount <= 0m)
+                        validationErrors.Add($"PaymentId {line.PaymentId}: Amount must be > 0.");
+                }
+            }
+
+            if (validationErrors.Count > 0)
+            {
+                result.Success = false;
+                result.TechnicalError = "ZGAS validation failed (zero-fallback enforcement): " + string.Join(" | ", validationErrors);
+                result.Messages.AddRange(validationErrors);
+                await InsertSoapAuditAsync("ImportAccountingEntry_ZGAS", auditId, string.Empty, string.Empty, false, result.TechnicalError);
+                return result;
+            }
+
+            string typ = SanitizeZgasText(batchRequest.EntryType, 10).ToUpperInvariant();
+            string fcy = SanitizeZgasText(batchRequest.FinancialSite, 10).ToUpperInvariant();
+            string jou = SanitizeZgasText(batchRequest.Journal, 10).ToUpperInvariant();
+            string cur = SanitizeZgasText(batchRequest.Currency, 10).ToUpperInvariant();
+            string accDat = batchRequest.AccountingDate.Trim();
+            int ledTyp = zgasConfig.LedgerType;
+            string sac = SanitizeZgasText(zgasConfig.CustomerCollectiveCode, 10).ToUpperInvariant();
+            string arAcc = SanitizeZgasText(zgasConfig.CustomerControlAccount, 20).ToUpperInvariant();
+
+            bool isRefund = string.Equals(batchRequest.TransactionType, "CREDIT_NOTE_REFUND", StringComparison.OrdinalIgnoreCase);
+            string headerLabel = batchRequest.TransactionType.ToUpperInvariant() switch
+            {
+                "INVOICE_RECEIPT" => $"EOD INV RECEIPTS {accDat}",
+                "OPEN_INVOICE_COLLECTION" => $"EOD COLLECTIONS {accDat}",
+                "CREDIT_NOTE_REFUND" => $"EOD REFUNDS {accDat}",
+                _ => $"EOD {batchRequest.TransactionType} {accDat}"
+            };
+            string desVcr = SanitizeZgasText(headerLabel, 30);
+
+            // Round each individual transaction amount to 2 decimal places so summary offsets reconcile to the exact cent.
+            var normalizedLines = batchRequest.Lines!.Select(l => new
+            {
+                l.PaymentId,
+                CustomerCode = SanitizeZgasText(l.CustomerCode, 20).ToUpperInvariant(),
+                DocRef = SanitizeZgasText(!string.IsNullOrWhiteSpace(l.X3InvoiceDocumentId) ? l.X3InvoiceDocumentId : l.DocumentId, 20),
+                NormalizedMethod = SanitizeZgasText(l.NormalizedMethod, 15).ToUpperInvariant(),
+                MethodGlAccount = SanitizeZgasText(l.MethodGlAccount, 20).ToUpperInvariant(),
+                ChequeNumber = SanitizeZgasText(l.ChequeNumber, 15),
+                RoundedAmount = Math.Round(l.Amount, 2, MidpointRounding.AwayFromZero)
+            }).ToList();
+
+            // Option A: Group offset lines by Method GL Account (1 summary Debit/Credit per GL account)
+            var offsetGroups = normalizedLines
+                .GroupBy(l => new { l.MethodGlAccount, l.NormalizedMethod })
+                .OrderBy(g => g.Key.MethodGlAccount, StringComparer.Ordinal)
+                .ThenBy(g => g.Key.NormalizedMethod, StringComparer.Ordinal)
+                .Select(g => new
+                {
+                    g.Key.MethodGlAccount,
+                    g.Key.NormalizedMethod,
+                    Count = g.Count(),
+                    TotalAmount = g.Sum(x => x.RoundedAmount)
+                })
+                .ToList();
+
+            decimal totalDebits = 0m;
+            decimal totalCredits = 0m;
+            var fileBuilder = new StringBuilder();
+
+            // G Header (8 comma-separated columns): G,TYP,NUM,FCY,JOU,ACCDAT,DESVCR,CUR
+            fileBuilder.Append($"G,{typ},,{fcy},{jou},{accDat},{desVcr},{cur}|");
+
+            int lineNum = 1;
+            string catShort = isRefund ? "REF" : (string.Equals(batchRequest.TransactionType, "OPEN_INVOICE_COLLECTION", StringComparison.OrdinalIgnoreCase) ? "COLL" : "INV");
+
+            if (!isRefund)
+            {
+                // RECEIPT: Line 1..K = Debit (SNS = 1) summary per Cash/Bank GL account
+                foreach (var grp in offsetGroups)
+                {
+                    string offsetDesc = SanitizeZgasText($"EOD {grp.NormalizedMethod} {catShort} {grp.Count} TXNS", 30);
+                    string amtStr = grp.TotalAmount.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+                    fileBuilder.Append($"D,{lineNum},{ledTyp},{fcy},,{grp.MethodGlAccount},,{offsetDesc},1,{amtStr}|");
+                    totalDebits += grp.TotalAmount;
+                    lineNum++;
+                }
+
+                // RECEIPT: Line K+1..K+N = Credit (SNS = -1) per customer transaction
+                foreach (var item in normalizedLines)
+                {
+                    string prefix = !string.IsNullOrWhiteSpace(item.ChequeNumber) ? $"CHQ {item.ChequeNumber}" : catShort;
+                    string lineDesc = SanitizeZgasText($"{prefix} {item.DocRef}", 30);
+                    if (string.IsNullOrWhiteSpace(lineDesc)) lineDesc = SanitizeZgasText($"{catShort} {item.CustomerCode}", 30);
+                    string amtStr = item.RoundedAmount.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+                    fileBuilder.Append($"D,{lineNum},{ledTyp},{fcy},{sac},{arAcc},{item.CustomerCode},{lineDesc},-1,{amtStr}|");
+                    totalCredits += item.RoundedAmount;
+                    lineNum++;
+                }
+            }
+            else
+            {
+                // REFUND: Line 1..N = Debit (SNS = 1) per customer refund
+                foreach (var item in normalizedLines)
+                {
+                    string prefix = !string.IsNullOrWhiteSpace(item.ChequeNumber) ? $"REF CHQ {item.ChequeNumber}" : "REF";
+                    string lineDesc = SanitizeZgasText($"{prefix} {item.DocRef}", 30);
+                    if (string.IsNullOrWhiteSpace(lineDesc)) lineDesc = SanitizeZgasText($"REF {item.CustomerCode}", 30);
+                    string amtStr = item.RoundedAmount.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+                    fileBuilder.Append($"D,{lineNum},{ledTyp},{fcy},{sac},{arAcc},{item.CustomerCode},{lineDesc},1,{amtStr}|");
+                    totalDebits += item.RoundedAmount;
+                    lineNum++;
+                }
+
+                // REFUND: Line N+1..N+K = Credit (SNS = -1) summary per Cash/Cheque GL account
+                foreach (var grp in offsetGroups)
+                {
+                    string offsetDesc = SanitizeZgasText($"EOD {grp.NormalizedMethod} REF {grp.Count} TXNS", 30);
+                    string amtStr = grp.TotalAmount.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+                    fileBuilder.Append($"D,{lineNum},{ledTyp},{fcy},,{grp.MethodGlAccount},,{offsetDesc},-1,{amtStr}|");
+                    totalCredits += grp.TotalAmount;
+                    lineNum++;
+                }
+            }
+
+            if (totalDebits != totalCredits || totalDebits <= 0m)
+            {
+                result.Success = false;
+                result.TechnicalError = $"ZGAS validation failed: Unbalanced journal voucher (Debits={totalDebits:F2}, Credits={totalCredits:F2}).";
+                await InsertSoapAuditAsync("ImportAccountingEntry_ZGAS", auditId, string.Empty, string.Empty, false, result.TechnicalError);
+                return result;
+            }
+
+            fileBuilder.Append("END");
+            string iFile = fileBuilder.ToString();
+            string soapEnvelope = string.Empty;
+            string responseXml = string.Empty;
+
+            try
+            {
+                string inputXmlJson = "{\"GRP1\":{" +
+                                      "\"I_MODIMP\":\"ZGAS\"," +
+                                      "\"I_AOWSTA\":\"NO\"," +
+                                      "\"I_EXEC\":\"REALTIME\"," +
+                                      "\"I_RECORDSEP\":\"|\"," +
+                                      "\"I_FILE\":\"" + iFile.Replace("\"", "\\\"") + "\"" +
+                                      "}}";
+
+                soapEnvelope = $@"<soapenv:Envelope xmlns:xsi=""http://www.w3.org/2001/XMLSchema-instance"" xmlns:xsd=""http://www.w3.org/2001/XMLSchema"" xmlns:soapenv=""http://schemas.xmlsoap.org/soap/envelope/"" xmlns:wss=""http://www.adonix.com/WSS"">
+   <soapenv:Header/>
+   <soapenv:Body>
+      <wss:run soapenv:encodingStyle=""http://schemas.xmlsoap.org/soap/encoding/"">
+         <callContext xsi:type=""wss:CAdxCallContext"">
+            <codeLang xsi:type=""xsd:string"">ENG</codeLang>
+            <poolAlias xsi:type=""xsd:string"">{_poolAlias}</poolAlias>
+            <poolId xsi:type=""xsd:string""></poolId>
+            <requestConfig xsi:type=""xsd:string""></requestConfig>
+         </callContext>
+         <publicName xsi:type=""xsd:string"">AOWSIMPORT</publicName>
+         <inputXml xsi:type=""xsd:string"">
+            <![CDATA[{inputXmlJson}]]>
+         </inputXml>
+      </wss:run>
+   </soapenv:Body>
+</soapenv:Envelope>";
+
+                Console.WriteLine($"====== SAGE X3 EOD ZGAS SOAP REQUEST ({auditId} | {normalizedLines.Count} txns | {totalDebits:F2} {cur}) ======");
+                Console.WriteLine(soapEnvelope);
+                Console.WriteLine("=====================================================================================================");
+
+                var request = new HttpRequestMessage(HttpMethod.Post, _soapUrl);
+                request.Content = new StringContent(soapEnvelope, Encoding.UTF8, "text/xml");
+
+                var authToken = Convert.ToBase64String(Encoding.ASCII.GetBytes($"{_username}:{_password}"));
+                request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", authToken);
+                request.Headers.TryAddWithoutValidation("SOAPAction", "");
+                request.Headers.TryAddWithoutValidation("soapAction", "");
+
+                var response = await _httpClient.SendAsync(request);
+                responseXml = await response.Content.ReadAsStringAsync();
+
+                Console.WriteLine($"====== SAGE X3 EOD ZGAS SOAP RESPONSE ({auditId}) ======");
+                Console.WriteLine(responseXml);
+                Console.WriteLine("========================================================");
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    result.Success = false;
+                    result.TechnicalError = $"HTTP {response.StatusCode}: {responseXml}";
+                    await InsertSoapAuditAsync("ImportAccountingEntry_ZGAS", auditId, soapEnvelope, responseXml, false, result.TechnicalError);
+                    return result;
+                }
+
+                var parsedResult = ParseSoapResponse(responseXml, result);
+                string? errText = parsedResult.Success
+                    ? null
+                    : (!string.IsNullOrWhiteSpace(parsedResult.TechnicalError)
+                        ? parsedResult.TechnicalError
+                        : string.Join(" | ", parsedResult.Messages));
+                await InsertSoapAuditAsync("ImportAccountingEntry_ZGAS", auditId, soapEnvelope, responseXml, parsedResult.Success, errText);
+                return parsedResult;
+            }
+            catch (Exception ex)
+            {
+                result.Success = false;
+                result.TechnicalError = ex.Message;
+                await InsertSoapAuditAsync("ImportAccountingEntry_ZGAS", auditId, soapEnvelope, responseXml, false, ex.Message);
+                return result;
+            }
         }
 
         public async Task<EndOfDayResult> ProcessProductionEodAsync()

@@ -102,7 +102,9 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
             var extraModulePermissions = new[]
             {
                 "logistics.sales.discount_limit",
-                "logistics.reports.previous_date"
+                "logistics.reports.previous_date",
+                "logistics.sales.eod_zgas",
+                "logistics.sales.eod_reprint"
             };
 
             foreach (var modPrefix in extraModulePermissions)
@@ -1467,6 +1469,79 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
             catch (Exception ex)
             {
                 Console.WriteLine($"[DbInitializer] ERROR in MigrateFiscalisation: {ex.Message}");
+            }
+        }
+
+        public static async Task MigrateSalesEodZgasAsync(ScanProductionDbContext context)
+        {
+            try
+            {
+                var sql = @"
+                    IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[SalesEodZgasRuns]') AND type in (N'U'))
+                    BEGIN
+                        CREATE TABLE [dbo].[SalesEodZgasRuns] (
+                            [Id] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
+                            [EodDate] NVARCHAR(8) NOT NULL,
+                            [DeviceId] NVARCHAR(255) NOT NULL,
+                            [SiteCode] NVARCHAR(50) NOT NULL DEFAULT '',
+                            [Status] NVARCHAR(30) NOT NULL DEFAULT 'IN_PROGRESS',
+                            [TotalBatches] INT NOT NULL DEFAULT 0,
+                            [SucceededBatches] INT NOT NULL DEFAULT 0,
+                            [FailedBatches] INT NOT NULL DEFAULT 0,
+                            [TotalTransactions] INT NOT NULL DEFAULT 0,
+                            [TriggeredBy] NVARCHAR(200) NOT NULL DEFAULT '',
+                            [StartedAtUtc] DATETIME2 NOT NULL DEFAULT GETUTCDATE(),
+                            [CompletedAtUtc] DATETIME2 NULL,
+                            [ErrorSummary] NVARCHAR(MAX) NULL,
+                            [HasPrinted] BIT NOT NULL DEFAULT 0,
+                            [PrintCount] INT NOT NULL DEFAULT 0,
+                            [PrintedAtUtc] DATETIME2 NULL,
+                            [PrintedBy] NVARCHAR(200) NULL,
+                            [PrintedDeviceId] NVARCHAR(255) NULL,
+                            [LastReprintedAtUtc] DATETIME2 NULL,
+                            [LastReprintedBy] NVARCHAR(200) NULL
+                        );
+                        CREATE UNIQUE INDEX [UQ_SalesEodZgasRuns_Date_Device] ON [dbo].[SalesEodZgasRuns] ([EodDate], [DeviceId]);
+                        PRINT 'Created SalesEodZgasRuns table';
+                    END
+
+                    IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[SalesEodZgasBatches]') AND type in (N'U'))
+                    BEGIN
+                        CREATE TABLE [dbo].[SalesEodZgasBatches] (
+                            [Id] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
+                            [RunId] UNIQUEIDENTIFIER NOT NULL,
+                            [GroupKey] NVARCHAR(150) NOT NULL,
+                            [TransactionType] NVARCHAR(50) NOT NULL,
+                            [EntryType] NVARCHAR(20) NOT NULL,
+                            [Journal] NVARCHAR(20) NOT NULL,
+                            [FinancialSite] NVARCHAR(20) NOT NULL,
+                            [Currency] NVARCHAR(10) NOT NULL,
+                            [TransactionCount] INT NOT NULL DEFAULT 0,
+                            [TotalAmount] DECIMAL(18, 4) NOT NULL DEFAULT 0,
+                            [Status] NVARCHAR(20) NOT NULL DEFAULT 'PENDING',
+                            [X3JournalDocId] NVARCHAR(100) NULL,
+                            [SoapRequestNumber] NVARCHAR(100) NULL,
+                            [ErrorMessage] NVARCHAR(MAX) NULL,
+                            [ProcessedAtUtc] DATETIME2 NULL,
+                            CONSTRAINT [FK_SalesEodZgasBatches_Runs] FOREIGN KEY ([RunId]) REFERENCES [dbo].[SalesEodZgasRuns]([Id]) ON DELETE CASCADE
+                        );
+                        CREATE UNIQUE INDEX [UQ_SalesEodZgasBatches_Run_Group] ON [dbo].[SalesEodZgasBatches] ([RunId], [GroupKey]);
+                        PRINT 'Created SalesEodZgasBatches table';
+                    END
+
+                    IF EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[StagingSalesInvoicePayments]') AND type in (N'U'))
+                    AND NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_StagingSalesInvoicePayments_Device_Processed' AND object_id = OBJECT_ID(N'[dbo].[StagingSalesInvoicePayments]'))
+                    BEGIN
+                        CREATE INDEX [IX_StagingSalesInvoicePayments_Device_Processed]
+                        ON [dbo].[StagingSalesInvoicePayments] ([DeviceId], [IsProcessedByX3]);
+                    END
+                ";
+                await context.Database.ExecuteSqlRawAsync(sql);
+                Console.WriteLine("[DbInitializer] MigrateSalesEodZgas completed successfully.");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[DbInitializer] ERROR in MigrateSalesEodZgas: {ex.Message}");
             }
         }
     }

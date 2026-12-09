@@ -16,6 +16,8 @@ class CreditNotePdfService {
     Map<String, dynamic>? customer,
     String? salesman,
     String? storeCode,
+    bool isDuplicate = false,
+    int? copyNumber,
   }) {
     final d = ThermalDoc();
 
@@ -35,6 +37,9 @@ class CreditNotePdfService {
       printed = DateTime.now();
     }
 
+    if (isDuplicate) {
+      d.duplicateBanner(copyNumber: copyNumber);
+    }
     d.companyHeader();
     d.center(docTitle, bold: true);
     d.blank();
@@ -154,6 +159,8 @@ class CreditNotePdfService {
     Map<String, dynamic>? customer,
     String? salesman,
     String? storeCode,
+    bool isDuplicate = false,
+    int? copyNumber,
   }) =>
       buildCreditNoteDoc(
         creditNote: creditNote,
@@ -161,6 +168,8 @@ class CreditNotePdfService {
         customer: customer,
         salesman: salesman,
         storeCode: storeCode,
+        isDuplicate: isDuplicate,
+        copyNumber: copyNumber,
       ).build();
 
   List<_Row> _consolidateRows(List<_Row> rows) {

@@ -112,6 +112,7 @@ class LocalDatabaseHelper {
 
   static const tableFacilities = 'tbl_facilities';
   static const tableDocumentSequences = 'tbl_document_sequences';
+  static const tableDocumentPrintLog = 'tbl_document_print_log';
 
   static const defaultFacilities = [
     {
@@ -6229,6 +6230,144 @@ class LocalDatabaseHelper {
     } catch (_) {}
 
     return invoiceCash + collectionCash - refundedCash;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // UNIVERSAL DOCUMENT PRINT COUNTER (FOR DUPLICATE STAMP ON 2ND+ PRINTOUT)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Future<void> _ensureDocumentPrintLogTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $tableDocumentPrintLog (
+        documentKey TEXT PRIMARY KEY,
+        documentType TEXT NOT NULL DEFAULT 'DOCUMENT',
+        printCount INTEGER NOT NULL DEFAULT 0,
+        firstPrintedAt TEXT,
+        lastPrintedAt TEXT,
+        lastPrintedBy TEXT
+      )
+    ''');
+  }
+
+  /// Returns how many times [documentKey] has been successfully printed on this device.
+  Future<int> getDocumentPrintCount(String documentKey) async {
+    final cleanKey = documentKey.trim().toUpperCase();
+    if (cleanKey.isEmpty) return 0;
+    try {
+      final db = await database;
+      await _ensureDocumentPrintLogTable(db);
+      final rows = await db.query(
+        tableDocumentPrintLog,
+        columns: ['printCount'],
+        where: 'documentKey = ?',
+        whereArgs: [cleanKey],
+        limit: 1,
+      );
+      if (rows.isEmpty) return 0;
+      return (rows.first['printCount'] as num?)?.toInt() ?? 0;
+    } catch (e) {
+      debugPrint('LocalDatabaseHelper.getDocumentPrintCount warning: $e');
+      return 0;
+    }
+  }
+
+  /// Atomically records a successful print for [documentKey] and returns the new total printCount.
+  Future<int> recordDocumentPrint({
+    required String documentKey,
+    String documentType = 'DOCUMENT',
+    String? printedBy,
+  }) async {
+    final cleanKey = documentKey.trim().toUpperCase();
+    if (cleanKey.isEmpty) return 0;
+    try {
+      final db = await database;
+      await _ensureDocumentPrintLogTable(db);
+      final nowIso = DateTime.now().toIso8601String();
+      return await db.transaction<int>((txn) async {
+        final rows = await txn.query(
+          tableDocumentPrintLog,
+          columns: ['printCount'],
+          where: 'documentKey = ?',
+          whereArgs: [cleanKey],
+          limit: 1,
+        );
+        if (rows.isEmpty) {
+          await txn.insert(tableDocumentPrintLog, {
+            'documentKey': cleanKey,
+            'documentType': documentType,
+            'printCount': 1,
+            'firstPrintedAt': nowIso,
+            'lastPrintedAt': nowIso,
+            'lastPrintedBy': printedBy ?? '',
+          });
+          return 1;
+        }
+        final nextCount = ((rows.first['printCount'] as num?)?.toInt() ?? 0) + 1;
+        await txn.update(
+          tableDocumentPrintLog,
+          {
+            'printCount': nextCount,
+            'lastPrintedAt': nowIso,
+            'lastPrintedBy': printedBy ?? '',
+          },
+          where: 'documentKey = ?',
+          whereArgs: [cleanKey],
+        );
+        return nextCount;
+      });
+    } catch (e) {
+      debugPrint('LocalDatabaseHelper.recordDocumentPrint warning: $e');
+      return 1;
+    }
+  }
+
+  /// Advances local printCount to at least [minPrintCount] (used to stay in sync with backend EOD print lock).
+  Future<void> syncDocumentPrintCount({
+    required String documentKey,
+    String documentType = 'EOD',
+    required int minPrintCount,
+    String? printedBy,
+  }) async {
+    final cleanKey = documentKey.trim().toUpperCase();
+    if (cleanKey.isEmpty || minPrintCount <= 0) return;
+    try {
+      final db = await database;
+      await _ensureDocumentPrintLogTable(db);
+      final nowIso = DateTime.now().toIso8601String();
+      final rows = await db.query(
+        tableDocumentPrintLog,
+        columns: ['printCount'],
+        where: 'documentKey = ?',
+        whereArgs: [cleanKey],
+        limit: 1,
+      );
+      if (rows.isEmpty) {
+        await db.insert(tableDocumentPrintLog, {
+          'documentKey': cleanKey,
+          'documentType': documentType,
+          'printCount': minPrintCount,
+          'firstPrintedAt': nowIso,
+          'lastPrintedAt': nowIso,
+          'lastPrintedBy': printedBy ?? '',
+        });
+      } else {
+        final current = (rows.first['printCount'] as num?)?.toInt() ?? 0;
+        if (minPrintCount > current) {
+          await db.update(
+            tableDocumentPrintLog,
+            {
+              'printCount': minPrintCount,
+              'lastPrintedAt': nowIso,
+              'lastPrintedBy': printedBy ?? '',
+            },
+            where: 'documentKey = ?',
+            whereArgs: [cleanKey],
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('LocalDatabaseHelper.syncDocumentPrintCount warning: $e');
+    }
   }
 }
 

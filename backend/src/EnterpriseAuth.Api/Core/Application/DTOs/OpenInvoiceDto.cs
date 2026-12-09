@@ -29,6 +29,7 @@ namespace EnterpriseAuth.Api.Core.Application.DTOs
         public string? QrTransactionRef { get; set; }
         public string SiteCode { get; set; } = string.Empty;
         public string? Company { get; set; }
+        public string? Currency { get; set; }
         public string? CreatedAt { get; set; }
         public string? UserName { get; set; }
         public string? DeviceId { get; set; }

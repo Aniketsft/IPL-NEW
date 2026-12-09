@@ -11,6 +11,7 @@ import 'package:enterprise_auth_mobile/features/settings/ui/screens/printer_sett
 import 'package:enterprise_auth_mobile/features/logistics/presentation/pages/delivery_screen.dart';
 import 'package:enterprise_auth_mobile/features/logistics/presentation/pages/sales_invoice/customer_selection_screen.dart';
 import 'package:enterprise_auth_mobile/features/logistics/presentation/pages/sales_invoice/sales_reports_screen.dart';
+import 'package:enterprise_auth_mobile/features/logistics/presentation/pages/sales_invoice/eod_zgas_screen.dart';
 import 'package:enterprise_auth_mobile/features/logistics/presentation/pages/sales_invoice/otp_generation_screen.dart';
 import 'package:enterprise_auth_mobile/features/logistics/presentation/widgets/discount_limit_dialog.dart';
 import 'package:enterprise_auth_mobile/core/theme_cubit.dart';
@@ -31,6 +32,7 @@ import 'package:enterprise_auth_mobile/features/logistics/presentation/widgets/s
 import 'package:enterprise_auth_mobile/features/logistics/presentation/widgets/sync_soap_error_modal.dart';
 import 'package:enterprise_auth_mobile/features/logistics/data/repositories/sales_invoice_sync_repository.dart';
 import 'package:enterprise_auth_mobile/core/services/device_info_service.dart';
+import 'package:enterprise_auth_mobile/core/widgets/backend_status_light.dart';
 import 'package:enterprise_auth_mobile/core/config/api_config.dart';
 import 'package:enterprise_auth_mobile/core/secure_storage_service.dart';
 import 'dart:convert';
@@ -540,6 +542,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                 ),
                 actions: [
+                  const Center(child: BackendStatusLight()),
                   IconButton(
                     key: const Key('btn_export_to_x3'),
                     tooltip: 'Export to X3',
@@ -654,6 +657,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         widget.permissions.any((p) => p.startsWith('logistics.sales.'));
     final bool hasReports = _hasAccess('logistics.reports.read') ||
         _hasAccess('logistics.sales.reports.read');
+    final bool hasEodZgas = _hasAccess('logistics.sales.eod_zgas.read') ||
+        _hasAccess('logistics.sales.eod_zgas.create') ||
+        _hasAccess('logistics.sales.eod_zgas.update') ||
+        _hasAccess('logistics.sales.eod_zgas') ||
+        _hasAccess('admin') ||
+        _hasAccess('*');
     final bool hasOtp = _hasAccess('logistics.otp_generation.read') ||
         _hasAccess('logistics.sales.supervisor_otp.read');
     final bool hasDiscountLimit = _hasAccess('logistics.sales.discount_limit.read') ||
@@ -721,6 +730,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           isSyncing: isSyncing,
           screenBuilder: () => SalesReportsScreen(permissions: widget.permissions),
           subtitle: 'Sales & EOD PDF',
+        ),
+      if (hasEodZgas)
+        _buildMenuButton(
+          context,
+          'End of Day (X3)',
+          Icons.account_balance_rounded,
+          null,
+          isSyncing: isSyncing,
+          screenBuilder: () => EodZgasScreen(permissions: widget.permissions),
+          subtitle: 'ZGAS SOAP & 1x Print',
         ),
       if (hasOtp)
         _buildMenuButton(

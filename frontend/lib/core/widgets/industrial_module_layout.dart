@@ -5,6 +5,7 @@ import 'package:enterprise_auth_mobile/features/logistics/presentation/bloc/sync
 import 'package:enterprise_auth_mobile/features/logistics/presentation/widgets/sync_overlay.dart';
 import 'package:enterprise_auth_mobile/features/manufacturing/bloc/manufacturing_bloc.dart';
 import 'package:enterprise_auth_mobile/features/manufacturing/bloc/manufacturing_state.dart';
+import 'backend_status_light.dart';
 
 class IndustrialModuleLayout extends StatelessWidget {
   final String title;
@@ -58,6 +59,7 @@ class IndustrialModuleLayout extends StatelessWidget {
           ),
         ),
         actions: [
+          const Center(child: BackendStatusLight()),
           if (extraActions != null) ...extraActions!,
           if (showHome)
             IconButton(

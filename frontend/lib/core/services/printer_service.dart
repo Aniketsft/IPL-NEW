@@ -12,6 +12,7 @@ import 'package:enterprise_auth_mobile/core/utils/zpl_generator.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import 'package:esc_pos_utils_plus/esc_pos_utils_plus.dart';
 import 'package:image/image.dart' as img;
+import 'package:enterprise_auth_mobile/features/logistics/data/local/local_database_helper.dart';
 
 enum PrintMode { system, directIp, bluetooth }
 
@@ -914,23 +915,109 @@ class PrinterService {
     }
   }
 
+  static String _derivePrintTrackingKey(
+    String documentName,
+    List<({String text, bool bold})>? lines,
+    String? explicitKey,
+  ) {
+    if (explicitKey != null && explicitKey.trim().isNotEmpty) {
+      return explicitKey.trim().toUpperCase();
+    }
+    if (lines != null) {
+      final voucherPattern = RegExp(
+        r'^\s*(?:Voucher No|Return No|Receipt No|Document No|Invoice No)\s*:\s*([A-Za-z0-9_\-\/]+)',
+        caseSensitive: false,
+      );
+      for (final ln in lines.take(25)) {
+        final m = voucherPattern.firstMatch(ln.text);
+        if (m != null) {
+          final id = (m.group(1) ?? '').trim().toUpperCase();
+          if (id.isNotEmpty) {
+            if (id.startsWith('STK-')) {
+              final day = id.length >= 12 ? id.substring(4, 12) : id;
+              return 'STOCK_PREVIEW:$day';
+            }
+            return 'DOC:$id';
+          }
+        }
+      }
+    }
+    return 'NAME:${documentName.trim().toUpperCase()}';
+  }
+
+  static List<({String text, bool bold})> _prependDuplicateBannerIfNeeded(
+    List<({String text, bool bold})> lines, {
+    required bool isDuplicate,
+    int? copyNumber,
+  }) {
+    if (!isDuplicate) return lines;
+    final alreadyStamped = lines.take(10).any(
+      (l) => l.text.toUpperCase().contains('DUPLICATE'),
+    );
+    if (alreadyStamped) return lines;
+    const cols = 68;
+    final rule = ' ${'=' * (cols - 2)}';
+    final label = (copyNumber != null && copyNumber > 1)
+        ? '*** DUPLICATE (COPY #$copyNumber) ***'
+        : '*** DUPLICATE ***';
+    final pad = ((cols - label.length) ~/ 2).clamp(0, cols);
+    final centeredLabel = '${' ' * pad}$label';
+    return [
+      (text: rule, bold: true),
+      (text: centeredLabel, bold: true),
+      (text: rule, bold: true),
+      (text: '', bold: false),
+      ...lines,
+    ];
+  }
+
   Future<bool> printPdfViaBluetooth({
     required Uint8List pdfBytes,
     required String documentName,
+    String? documentKey,
+    String documentType = 'DOCUMENT',
+    bool? forceDuplicate,
+    int? copyNumber,
+    bool skipPrintTracking = false,
   }) async {
     // Fast path: if these PDF bytes were produced by ThermalDoc.build(),
     // route directly to native ESC/POS text printing instead of slow rasterization.
     final cachedEntry = lookupPdfThermalEntry(pdfBytes);
+    final trackingKey = _derivePrintTrackingKey(
+      documentName,
+      cachedEntry?.lines,
+      documentKey,
+    );
+
+    int existingCount = 0;
+    if (!skipPrintTracking) {
+      existingCount = await LocalDatabaseHelper.instance.getDocumentPrintCount(trackingKey);
+    }
+    final bool isDuplicate = (forceDuplicate == true) || existingCount >= 1;
+    final int effectiveCopyNumber = copyNumber ?? (existingCount + 1);
+
     if (cachedEntry != null && cachedEntry.lines.isNotEmpty) {
-      debugPrint(
-        'PrinterService.printPdfViaBluetooth: routing $documentName (${cachedEntry.lines.length} lines) to native ESC/POS text',
+      final effectiveLines = _prependDuplicateBannerIfNeeded(
+        cachedEntry.lines,
+        isDuplicate: isDuplicate,
+        copyNumber: effectiveCopyNumber,
       );
-      return printThermalLinesViaBluetooth(
-        lines: cachedEntry.lines,
+      debugPrint(
+        'PrinterService.printPdfViaBluetooth: routing $documentName (${effectiveLines.length} lines, duplicate=$isDuplicate, copy=#$effectiveCopyNumber) to native ESC/POS text',
+      );
+      final printed = await printThermalLinesViaBluetooth(
+        lines: effectiveLines,
         documentName: documentName,
         qrBase64: cachedEntry.qrBase64,
         fiscalIrn: cachedEntry.fiscalIrn,
       );
+      if (printed && !skipPrintTracking) {
+        await LocalDatabaseHelper.instance.recordDocumentPrint(
+          documentKey: trackingKey,
+          documentType: documentType,
+        );
+      }
+      return printed;
     }
 
     final printer = defaultBluetoothPrinter;
@@ -941,7 +1028,7 @@ class PrinterService {
     }
 
     try {
-      debugPrint('PrinterService.printPdfViaBluetooth starting for $documentName (${pdfBytes.length} bytes)');
+      debugPrint('PrinterService.printPdfViaBluetooth starting for $documentName (${pdfBytes.length} bytes, duplicate=$isDuplicate)');
 
       // 1. Connect to Sewoo Bluetooth Thermal Printer via SPP
       final isConnected = await connectBluetoothPrinter(printer.macAddress!);
@@ -957,6 +1044,16 @@ class PrinterService {
       List<int> bytes = [];
 
       bytes += generator.reset();
+      if (isDuplicate) {
+        final dupLabel = effectiveCopyNumber > 1
+            ? '*** DUPLICATE (COPY #$effectiveCopyNumber) ***'
+            : '*** DUPLICATE ***';
+        bytes.addAll(const <int>[0x1B, 0x61, 0x01, 0x1B, 0x45, 0x01]);
+        bytes.addAll('========================================\r\n'.codeUnits);
+        bytes.addAll('$dupLabel\r\n'.codeUnits);
+        bytes.addAll('========================================\r\n\r\n'.codeUnits);
+        bytes.addAll(const <int>[0x1B, 0x45, 0x00, 0x1B, 0x61, 0x00]);
+      }
 
       // 3. Rasterize PDF pages at 203 DPI (native Sewoo LK-P43II resolution)
       int pageCount = 0;
@@ -1003,6 +1100,12 @@ class PrinterService {
       // 4. Send directly to Bluetooth socket in chunks
       final bool success = await _writeBytesInChunks(bytes, chunkSize: 512);
       debugPrint('PrinterService: printPdfViaBluetooth result: $success');
+      if (success && !skipPrintTracking) {
+        await LocalDatabaseHelper.instance.recordDocumentPrint(
+          documentKey: trackingKey,
+          documentType: documentType,
+        );
+      }
       return success;
     } catch (e, stack) {
       debugPrint('PrinterService.printPdfViaBluetooth error: $e\n$stack');

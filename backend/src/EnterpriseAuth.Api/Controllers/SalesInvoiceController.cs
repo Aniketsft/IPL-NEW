@@ -32,6 +32,7 @@ namespace EnterpriseAuth.Api.Controllers
         private readonly EnterpriseAuth.Api.Infrastructure.Features.SnapshotManagement.ISnapshotService? _snapshotService;
         private readonly IX3SchemaProvider? _schemaProvider;
         private readonly FiscalSettings _fiscalSettings;
+        private readonly ZgasGlMappingSettings _zgasSettings;
 
         public SalesInvoiceController(
             ISalesInvoiceRepository repository,
@@ -41,7 +42,8 @@ namespace EnterpriseAuth.Api.Controllers
             ISiteContextResolver siteResolver,
             EnterpriseAuth.Api.Infrastructure.Features.SnapshotManagement.ISnapshotService? snapshotService = null,
             IX3SchemaProvider? schemaProvider = null,
-            Microsoft.Extensions.Options.IOptions<FiscalSettings>? fiscalSettings = null)
+            Microsoft.Extensions.Options.IOptions<FiscalSettings>? fiscalSettings = null,
+            Microsoft.Extensions.Options.IOptions<ZgasGlMappingSettings>? zgasSettings = null)
         {
             _repository = repository;
             _dbContext = dbContext;
@@ -51,6 +53,7 @@ namespace EnterpriseAuth.Api.Controllers
             _snapshotService = snapshotService;
             _schemaProvider = schemaProvider;
             _fiscalSettings = fiscalSettings?.Value ?? new FiscalSettings();
+            _zgasSettings = zgasSettings?.Value ?? new ZgasGlMappingSettings();
         }
 
         private string ResolveSchemaName()
@@ -481,7 +484,7 @@ namespace EnterpriseAuth.Api.Controllers
                         CreatedAt = payload.CreatedAt,
                         CreatedBy = existingHeader.CreatedBy,
                         UserName = existingHeader.UserName,
-                        DeviceId = existingHeader.DeviceId,
+                        DeviceId = ResolveCallerDeviceId(existingHeader.DeviceId),
                         IsProcessedByX3 = false,
                         IsSynced = 0,
                         SyncedAt = DateTime.UtcNow
@@ -936,7 +939,7 @@ namespace EnterpriseAuth.Api.Controllers
                         CreatedAt = payload.CreatedAt,
                         CreatedBy = existingHeader.CreatedBy,
                         UserName = existingHeader.UserName,
-                        DeviceId = existingHeader.DeviceId,
+                        DeviceId = ResolveCallerDeviceId(existingHeader.DeviceId),
                         IsProcessedByX3 = false,
                         IsSynced = 0,
                         SyncedAt = DateTime.UtcNow
@@ -1084,7 +1087,7 @@ namespace EnterpriseAuth.Api.Controllers
 
             var userSiteCode = User.FindFirst("SiteCode")?.Value;
             var userName = User.Identity?.Name ?? "system";
-            var deviceId = User.FindFirst("DeviceId")?.Value;
+            var deviceId = ResolveCallerDeviceId(null);
 
             var results = new List<object>();
 
@@ -1622,26 +1625,763 @@ namespace EnterpriseAuth.Api.Controllers
                 var (siteCtx, _) = await _siteResolver.ResolveSiteContextAsync(User, null, allowAll: true);
                 var resolvedSite = siteCtx != null && !string.IsNullOrWhiteSpace(siteCtx.FinancialSiteCode)
                     ? siteCtx.FinancialSiteCode
-                    : "POD";
-                var userName = User.Identity?.Name ?? "MobileUser";
+                    : "";
+                var userName = User.Claims.FirstOrDefault(c => c.Type == "username")?.Value
+                    ?? User.Identity?.Name
+                    ?? "MobileUser";
+                var callerDeviceId = ResolveCallerDeviceId(null);
 
+                int stagedCount = 0;
                 foreach (var payment in payments)
                 {
-                    if (string.IsNullOrWhiteSpace(payment.SiteCode) || payment.SiteCode == "ALL")
+                    if (string.IsNullOrWhiteSpace(payment.SiteCode) || string.Equals(payment.SiteCode, "ALL", StringComparison.OrdinalIgnoreCase))
                     {
                         payment.SiteCode = resolvedSite;
                     }
                     payment.UserName = userName;
+                    var effectiveDeviceId = ResolveCallerDeviceId(payment.DeviceId) ?? callerDeviceId;
+                    payment.DeviceId = effectiveDeviceId;
+
+                    if (payment.Amount <= 0 || string.Equals(payment.PaymentMethod?.Trim(), "CREDIT", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    string docIdKey = !string.IsNullOrWhiteSpace(payment.PaymentId)
+                        ? payment.PaymentId.Trim()
+                        : $"{payment.DocumentNo?.Trim()}_{payment.Amount:F2}";
+
+                    bool alreadyStaged = await _dbContext.StagingSalesInvoicePayments
+                        .AsNoTracking()
+                        .AnyAsync(p => p.DocumentType == "OPEN_INVOICE_COLLECTION" && p.DocumentId == docIdKey);
+
+                    if (!alreadyStaged)
+                    {
+                        string normalizedDate = NormalizeYyyyMmDd(payment.CreatedAt) ?? DateTime.Now.ToString("yyyyMMdd");
+                        _dbContext.StagingSalesInvoicePayments.Add(new StagingSalesInvoicePayment
+                        {
+                            DocumentType = "OPEN_INVOICE_COLLECTION",
+                            DocumentId = docIdKey,
+                            X3DocumentType = "SINV",
+                            X3EntryType = "REC",
+                            X3Sign = 2,
+                            X3InvoiceDocumentId = payment.DocumentNo?.Trim(),
+                            SalesSite = payment.SiteCode?.Trim() ?? "",
+                            CustomerCode = payment.CustomerNo?.Trim() ?? "",
+                            PaymentMethod = payment.PaymentMethod?.Trim() ?? "",
+                            Amount = payment.Amount,
+                            Currency = !string.IsNullOrWhiteSpace(payment.Currency) ? payment.Currency.Trim().ToUpperInvariant() : "MUR",
+                            BankCode = payment.BankCode,
+                            BankName = payment.BankName,
+                            ChequeNumber = payment.ChequeNumber,
+                            ChequeDate = payment.ChequeDate,
+                            QrTransactionRef = payment.QrTransactionRef,
+                            CreatedAt = normalizedDate,
+                            CreatedBy = userName,
+                            UserName = userName,
+                            DeviceId = effectiveDeviceId,
+                            IsProcessedByX3 = false,
+                            IsSynced = 0,
+                            SyncedAt = DateTime.UtcNow
+                        });
+                        stagedCount++;
+                    }
                 }
 
-                _logger.LogInformation("Received {Count} open invoice payment allocations for synchronization from user {User}.", payments.Count, userName);
-                return Ok(new { success = true, syncedCount = payments.Count, paymentIds = payments.Select(p => p.PaymentId).ToList() });
+                if (stagedCount > 0)
+                {
+                    await _dbContext.SaveChangesAsync();
+                }
+
+                _logger.LogInformation("Received {Count} open invoice payment allocations ({Staged} newly staged for EOD ZGAS) from user {User} on device {Device}.",
+                    payments.Count, stagedCount, userName, callerDeviceId);
+                return Ok(new { success = true, syncedCount = payments.Count, stagedCount, paymentIds = payments.Select(p => p.PaymentId).ToList() });
             }
             catch (System.Exception ex)
             {
                 _logger.LogError(ex, "Error synchronizing open invoice payments");
                 return StatusCode(500, new { error = "An internal error occurred while synchronizing open invoice payments." });
             }
+        }
+
+        // ═══════════════════════════════════════════════════════════════════════════
+        // END-OF-DAY ZGAS (1 MULTI-LINE SOAP PER TRANSACTION TYPE, PER DEVICE, 1/DAY)
+        // ═══════════════════════════════════════════════════════════════════════════
+
+        [HttpGet("eod-zgas/status")]
+        public async Task<IActionResult> GetEodZgasStatus([FromQuery] string? eodDate = null, [FromQuery] string? deviceId = null)
+        {
+            if (!HasModulePermission("logistics.sales.eod_zgas") && !HasModulePermission("logistics.reports"))
+            {
+                return Forbid();
+            }
+
+            string? resolvedDeviceId = ResolveCallerDeviceId(deviceId);
+            if (string.IsNullOrWhiteSpace(resolvedDeviceId))
+            {
+                return BadRequest(new { success = false, error = "DeviceId is required for per-device End of Day." });
+            }
+
+            string targetDate = NormalizeYyyyMmDd(eodDate) ?? DateTime.Now.ToString("yyyyMMdd");
+
+            try
+            {
+                var run = await _dbContext.SalesEodZgasRuns
+                    .Include(r => r.Batches)
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(r => r.EodDate == targetDate && r.DeviceId == resolvedDeviceId);
+
+                var (pendingBatches, validationErrors, skippedCount) = await BuildPendingZgasBatchesAsync(targetDate, resolvedDeviceId);
+
+                string runStatus = run?.Status ?? "NOT_STARTED";
+                bool hasPrinted = run?.HasPrinted ?? false;
+                int printCount = run?.PrintCount ?? 0;
+                bool hasReprintPermission = HasModulePermission("logistics.sales.eod_reprint");
+                bool canPrintOriginal = string.Equals(runStatus, "COMPLETED", StringComparison.OrdinalIgnoreCase) && !hasPrinted;
+                bool canReprint = string.Equals(runStatus, "COMPLETED", StringComparison.OrdinalIgnoreCase) && hasPrinted && hasReprintPermission;
+                bool canRunSoap = !string.Equals(runStatus, "COMPLETED", StringComparison.OrdinalIgnoreCase)
+                                  && !string.Equals(runStatus, "IN_PROGRESS", StringComparison.OrdinalIgnoreCase)
+                                  && validationErrors.Count == 0;
+
+                return Ok(new
+                {
+                    success = true,
+                    eodDate = targetDate,
+                    deviceId = resolvedDeviceId,
+                    status = runStatus,
+                    canRunSoap,
+                    hasPrinted,
+                    printCount,
+                    printedAtUtc = run?.PrintedAtUtc,
+                    printedBy = run?.PrintedBy,
+                    lastReprintedAtUtc = run?.LastReprintedAtUtc,
+                    lastReprintedBy = run?.LastReprintedBy,
+                    canPrintOriginal,
+                    canReprint,
+                    hasReprintPermission,
+                    startedAtUtc = run?.StartedAtUtc,
+                    completedAtUtc = run?.CompletedAtUtc,
+                    triggeredBy = run?.TriggeredBy,
+                    errorSummary = run?.ErrorSummary,
+                    validationErrors,
+                    skippedCount,
+                    pendingBatchCount = pendingBatches.Count,
+                    pendingTransactionCount = pendingBatches.Sum(b => b.Lines.Count),
+                    pendingTotalAmount = pendingBatches.Sum(b => b.Lines.Sum(l => l.Amount)),
+                    pendingBatches = pendingBatches.Select(b => new
+                    {
+                        groupKey = b.GroupKey,
+                        transactionType = b.TransactionType,
+                        entryType = b.EntryType,
+                        journal = b.Journal,
+                        financialSite = b.FinancialSite,
+                        currency = b.Currency,
+                        transactionCount = b.Lines.Count,
+                        totalAmount = b.Lines.Sum(l => Math.Round(l.Amount, 2, MidpointRounding.AwayFromZero)),
+                        methodBreakdown = b.Lines
+                            .GroupBy(l => new { l.NormalizedMethod, l.MethodGlAccount })
+                            .Select(g => new
+                            {
+                                method = g.Key.NormalizedMethod,
+                                glAccount = g.Key.MethodGlAccount,
+                                count = g.Count(),
+                                amount = g.Sum(x => Math.Round(x.Amount, 2, MidpointRounding.AwayFromZero))
+                            }).ToList(),
+                        lines = b.Lines.Select(l => new
+                        {
+                            paymentId = l.PaymentId,
+                            documentId = l.DocumentId,
+                            x3InvoiceDocumentId = l.X3InvoiceDocumentId,
+                            customerCode = l.CustomerCode,
+                            customerName = l.CustomerName,
+                            paymentMethod = l.NormalizedMethod,
+                            glAccount = l.MethodGlAccount,
+                            amount = Math.Round(l.Amount, 2, MidpointRounding.AwayFromZero),
+                            chequeNumber = l.ChequeNumber
+                        }).ToList()
+                    }).ToList(),
+                    batches = (run?.Batches ?? new List<SalesEodZgasBatch>())
+                        .OrderBy(b => b.TransactionType)
+                        .Select(b => new
+                        {
+                            groupKey = b.GroupKey,
+                            transactionType = b.TransactionType,
+                            entryType = b.EntryType,
+                            journal = b.Journal,
+                            financialSite = b.FinancialSite,
+                            currency = b.Currency,
+                            transactionCount = b.TransactionCount,
+                            totalAmount = b.TotalAmount,
+                            status = b.Status,
+                            x3JournalDocId = b.X3JournalDocId,
+                            soapRequestNumber = b.SoapRequestNumber,
+                            errorMessage = b.ErrorMessage,
+                            processedAtUtc = b.ProcessedAtUtc
+                        }).ToList()
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error loading EOD ZGAS status for date {Date}, device {Device}", targetDate, resolvedDeviceId);
+                return StatusCode(500, new { success = false, error = ex.Message });
+            }
+        }
+
+        [HttpPost("eod-zgas/run")]
+        public async Task<IActionResult> RunEodZgas([FromBody] EodZgasRunRequestDto? request)
+        {
+            if (!HasModulePermission("logistics.sales.eod_zgas"))
+            {
+                return Forbid();
+            }
+
+            string? resolvedDeviceId = ResolveCallerDeviceId(request?.DeviceId);
+            if (string.IsNullOrWhiteSpace(resolvedDeviceId))
+            {
+                return BadRequest(new { success = false, error = "DeviceId is required for per-device End of Day." });
+            }
+
+            string targetDate = NormalizeYyyyMmDd(request?.EodDate) ?? DateTime.Now.ToString("yyyyMMdd");
+            string username = User.Claims.FirstOrDefault(c => c.Type == "username")?.Value
+                ?? User.Identity?.Name
+                ?? "system";
+
+            var existingRun = await _dbContext.SalesEodZgasRuns
+                .Include(r => r.Batches)
+                .FirstOrDefaultAsync(r => r.EodDate == targetDate && r.DeviceId == resolvedDeviceId);
+
+            if (existingRun != null)
+            {
+                if (string.Equals(existingRun.Status, "COMPLETED", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Conflict(new
+                    {
+                        success = false,
+                        errorCode = "ERR_EOD_ALREADY_COMPLETED",
+                        error = $"End of Day ZGAS has already been completed for this device on {targetDate}. Only 1 run per day is allowed.",
+                        completedAtUtc = existingRun.CompletedAtUtc,
+                        triggeredBy = existingRun.TriggeredBy
+                    });
+                }
+
+                if (string.Equals(existingRun.Status, "IN_PROGRESS", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Conflict(new
+                    {
+                        success = false,
+                        errorCode = "ERR_EOD_IN_PROGRESS",
+                        error = "End of Day ZGAS is currently in progress for this device."
+                    });
+                }
+            }
+
+            // Strict zero-fallback pre-validation BEFORE creating or mutating any run lock
+            var (pendingBatches, validationErrors, _) = await BuildPendingZgasBatchesAsync(targetDate, resolvedDeviceId);
+            if (validationErrors.Count > 0)
+            {
+                return BadRequest(new
+                {
+                    success = false,
+                    errorCode = "ERR_ZGAS_VALIDATION",
+                    error = "ZGAS strict validation failed (zero fallbacks): " + string.Join(" | ", validationErrors),
+                    validationErrors
+                });
+            }
+
+            var (siteCtx, _) = await _siteResolver.ResolveSiteContextAsync(User, null, allowAll: true);
+            string runSite = pendingBatches.FirstOrDefault()?.FinancialSite
+                ?? siteCtx?.FinancialSiteCode
+                ?? "";
+
+            SalesEodZgasRun run;
+            if (existingRun == null)
+            {
+                run = new SalesEodZgasRun
+                {
+                    Id = Guid.NewGuid(),
+                    EodDate = targetDate,
+                    DeviceId = resolvedDeviceId,
+                    SiteCode = runSite,
+                    Status = "IN_PROGRESS",
+                    TriggeredBy = username,
+                    StartedAtUtc = DateTime.UtcNow
+                };
+                _dbContext.SalesEodZgasRuns.Add(run);
+            }
+            else
+            {
+                run = existingRun;
+                run.Status = "IN_PROGRESS";
+                run.TriggeredBy = username;
+                if (string.IsNullOrWhiteSpace(run.SiteCode) && !string.IsNullOrWhiteSpace(runSite))
+                {
+                    run.SiteCode = runSite;
+                }
+            }
+
+            try
+            {
+                await _dbContext.SaveChangesAsync();
+            }
+            catch (DbUpdateException dbEx)
+            {
+                _logger.LogWarning(dbEx, "Concurrent EOD ZGAS run blocked by unique index for {Date}/{Device}", targetDate, resolvedDeviceId);
+                return Conflict(new
+                {
+                    success = false,
+                    errorCode = "ERR_EOD_CONCURRENT",
+                    error = "End of Day ZGAS was already initiated for this device today."
+                });
+            }
+
+            var batchErrors = new List<string>();
+
+            foreach (var batchReq in pendingBatches)
+            {
+                var existingBatch = run.Batches.FirstOrDefault(b =>
+                    string.Equals(b.GroupKey, batchReq.GroupKey, StringComparison.OrdinalIgnoreCase));
+
+                if (existingBatch != null && string.Equals(existingBatch.Status, "SUCCESS", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue; // Never re-send an already-succeeded batch
+                }
+
+                decimal batchTotal = batchReq.Lines.Sum(l => Math.Round(l.Amount, 2, MidpointRounding.AwayFromZero));
+
+                if (existingBatch == null)
+                {
+                    existingBatch = new SalesEodZgasBatch
+                    {
+                        Id = Guid.NewGuid(),
+                        RunId = run.Id,
+                        GroupKey = batchReq.GroupKey,
+                        TransactionType = batchReq.TransactionType,
+                        EntryType = batchReq.EntryType,
+                        Journal = batchReq.Journal,
+                        FinancialSite = batchReq.FinancialSite,
+                        Currency = batchReq.Currency,
+                        TransactionCount = batchReq.Lines.Count,
+                        TotalAmount = batchTotal,
+                        Status = "PENDING"
+                    };
+                    run.Batches.Add(existingBatch);
+                    _dbContext.SalesEodZgasBatches.Add(existingBatch);
+                    await _dbContext.SaveChangesAsync();
+                }
+                else
+                {
+                    existingBatch.TransactionCount = batchReq.Lines.Count;
+                    existingBatch.TotalAmount = batchTotal;
+                    existingBatch.Status = "PENDING";
+                    existingBatch.ErrorMessage = null;
+                }
+
+                var soapResult = await _soapService.ImportAccountingEntryBatchZgasAsync(batchReq);
+                var paymentIds = batchReq.Lines.Select(l => l.PaymentId).ToList();
+                var dbPayments = await _dbContext.StagingSalesInvoicePayments
+                    .Where(p => paymentIds.Contains(p.PaymentId))
+                    .ToListAsync();
+
+                existingBatch.ProcessedAtUtc = DateTime.UtcNow;
+
+                if (soapResult.Success)
+                {
+                    existingBatch.Status = "SUCCESS";
+                    existingBatch.X3JournalDocId = soapResult.DocumentId;
+                    existingBatch.SoapRequestNumber = soapResult.RequestNumber;
+                    existingBatch.ErrorMessage = null;
+
+                    foreach (var p in dbPayments)
+                    {
+                        p.IsProcessedByX3 = true;
+                        p.IsSynced = 1;
+                        p.X3PaymentId = soapResult.DocumentId;
+                        p.SoapRequestNumber = soapResult.RequestNumber;
+                        p.SoapError = null;
+                    }
+                }
+                else
+                {
+                    string errMsg = !string.IsNullOrWhiteSpace(soapResult.TechnicalError)
+                        ? soapResult.TechnicalError
+                        : string.Join(" | ", soapResult.Messages);
+                    if (string.IsNullOrWhiteSpace(errMsg))
+                        errMsg = "Sage X3 ZGAS import returned unsuccessful status.";
+
+                    existingBatch.Status = "FAILED";
+                    existingBatch.SoapRequestNumber = soapResult.RequestNumber;
+                    existingBatch.ErrorMessage = errMsg;
+                    batchErrors.Add($"{batchReq.TransactionType}: {errMsg}");
+
+                    foreach (var p in dbPayments)
+                    {
+                        p.SoapError = errMsg.Length > 1000 ? errMsg.Substring(0, 1000) : errMsg;
+                    }
+                }
+
+                await _dbContext.SaveChangesAsync();
+            }
+
+            run.TotalBatches = run.Batches.Count;
+            run.SucceededBatches = run.Batches.Count(b => string.Equals(b.Status, "SUCCESS", StringComparison.OrdinalIgnoreCase));
+            run.FailedBatches = run.Batches.Count(b => !string.Equals(b.Status, "SUCCESS", StringComparison.OrdinalIgnoreCase));
+            run.TotalTransactions = run.Batches.Sum(b => b.TransactionCount);
+
+            if (run.FailedBatches == 0)
+            {
+                run.Status = "COMPLETED";
+                run.CompletedAtUtc = DateTime.UtcNow;
+                run.ErrorSummary = null;
+            }
+            else
+            {
+                run.Status = "PARTIAL_FAILED";
+                run.ErrorSummary = string.Join(" || ", batchErrors);
+            }
+
+            await _dbContext.SaveChangesAsync();
+
+            bool allSucceeded = run.FailedBatches == 0;
+            bool canPrintOriginal = allSucceeded && !run.HasPrinted;
+
+            return Ok(new
+            {
+                success = allSucceeded,
+                eodDate = run.EodDate,
+                deviceId = run.DeviceId,
+                status = run.Status,
+                totalBatches = run.TotalBatches,
+                succeededBatches = run.SucceededBatches,
+                failedBatches = run.FailedBatches,
+                totalTransactions = run.TotalTransactions,
+                completedAtUtc = run.CompletedAtUtc,
+                canPrintOriginal,
+                hasPrinted = run.HasPrinted,
+                printCount = run.PrintCount,
+                errorSummary = run.ErrorSummary,
+                batches = run.Batches.OrderBy(b => b.TransactionType).Select(b => new
+                {
+                    groupKey = b.GroupKey,
+                    transactionType = b.TransactionType,
+                    entryType = b.EntryType,
+                    journal = b.Journal,
+                    financialSite = b.FinancialSite,
+                    currency = b.Currency,
+                    transactionCount = b.TransactionCount,
+                    totalAmount = b.TotalAmount,
+                    status = b.Status,
+                    x3JournalDocId = b.X3JournalDocId,
+                    soapRequestNumber = b.SoapRequestNumber,
+                    errorMessage = b.ErrorMessage,
+                    processedAtUtc = b.ProcessedAtUtc
+                }).ToList()
+            });
+        }
+
+        [HttpPost("eod-zgas/mark-printed")]
+        public async Task<IActionResult> MarkEodZgasPrinted([FromBody] EodZgasMarkPrintedRequestDto? request)
+        {
+            string? resolvedDeviceId = ResolveCallerDeviceId(request?.DeviceId);
+            if (string.IsNullOrWhiteSpace(resolvedDeviceId))
+            {
+                return BadRequest(new { success = false, error = "DeviceId is required." });
+            }
+
+            string targetDate = NormalizeYyyyMmDd(request?.EodDate) ?? DateTime.Now.ToString("yyyyMMdd");
+            string username = User.Claims.FirstOrDefault(c => c.Type == "username")?.Value
+                ?? User.Identity?.Name
+                ?? "system";
+
+            var run = await _dbContext.SalesEodZgasRuns
+                .FirstOrDefaultAsync(r => r.EodDate == targetDate && r.DeviceId == resolvedDeviceId);
+
+            if (run == null || !string.Equals(run.Status, "COMPLETED", StringComparison.OrdinalIgnoreCase))
+            {
+                return BadRequest(new
+                {
+                    success = false,
+                    errorCode = "ERR_EOD_SOAP_NOT_COMPLETED",
+                    error = "End of Day printing is locked until all Sage X3 ZGAS SOAP requests succeed."
+                });
+            }
+
+            if (!run.HasPrinted)
+            {
+                if (!HasModulePermission("logistics.sales.eod_zgas") && !HasModulePermission("logistics.reports"))
+                {
+                    return Forbid();
+                }
+
+                run.HasPrinted = true;
+                run.PrintCount = 1;
+                run.PrintedAtUtc = DateTime.UtcNow;
+                run.PrintedBy = username;
+                run.PrintedDeviceId = resolvedDeviceId;
+                await _dbContext.SaveChangesAsync();
+
+                return Ok(new
+                {
+                    success = true,
+                    isDuplicate = false,
+                    printCount = run.PrintCount,
+                    printedAtUtc = run.PrintedAtUtc,
+                    printedBy = run.PrintedBy
+                });
+            }
+
+            // Second+ printout: STRICTLY requires logistics.sales.eod_reprint permission
+            if (!HasModulePermission("logistics.sales.eod_reprint"))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    success = false,
+                    errorCode = "ERR_EOD_REPRINT_FORBIDDEN",
+                    error = "Only 1 End of Day printout per day is allowed. EOD Reprint permission is required to print a duplicate."
+                });
+            }
+
+            run.PrintCount += 1;
+            run.LastReprintedAtUtc = DateTime.UtcNow;
+            run.LastReprintedBy = username;
+            _dbContext.AuditLogs.Add(new AuditLog
+            {
+                EntityName = "SalesEodZgasRun",
+                EntityIdString = $"{run.EodDate}_{run.DeviceId}",
+                ActionType = "EOD_REPRINT_DUPLICATE",
+                Site = run.SiteCode,
+                Payload = $"{{\"EodDate\":\"{run.EodDate}\",\"DeviceId\":\"{run.DeviceId}\",\"PrintCount\":{run.PrintCount}}}",
+                PerformedBy = username,
+                PerformedAt = DateTime.UtcNow,
+                DeviceId = resolvedDeviceId
+            });
+            await _dbContext.SaveChangesAsync();
+
+            return Ok(new
+            {
+                success = true,
+                isDuplicate = true,
+                printCount = run.PrintCount,
+                lastReprintedAtUtc = run.LastReprintedAtUtc,
+                lastReprintedBy = run.LastReprintedBy
+            });
+        }
+
+        private bool HasModulePermission(string modulePrefix)
+        {
+            var perms = User.Claims.Where(c => c.Type == "permission").Select(c => c.Value);
+            return perms.Any(p =>
+                string.Equals(p, modulePrefix, StringComparison.OrdinalIgnoreCase) ||
+                p.StartsWith(modulePrefix + ".", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(p, "*", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private string? ResolveCallerDeviceId(string? explicitDeviceId)
+        {
+            if (!string.IsNullOrWhiteSpace(explicitDeviceId)) return explicitDeviceId.Trim();
+            if (Request?.Headers.TryGetValue("X-Device-Id", out var hDev) == true && !string.IsNullOrWhiteSpace(hDev.ToString()))
+                return hDev.ToString().Trim();
+            var claimDev = User?.FindFirst("DeviceId")?.Value;
+            if (!string.IsNullOrWhiteSpace(claimDev)) return claimDev.Trim();
+            return null;
+        }
+
+        private static string? NormalizeYyyyMmDd(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            var digits = new string(raw.Where(char.IsDigit).ToArray());
+            if (digits.Length >= 8)
+            {
+                var candidate = digits.Substring(0, 8);
+                if (DateTime.TryParseExact(candidate, "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
+                {
+                    return candidate;
+                }
+            }
+            if (DateTime.TryParse(raw, out var dt))
+            {
+                return dt.ToString("yyyyMMdd");
+            }
+            return null;
+        }
+
+        private static string NormalizeZgasPaymentMethod(string? rawMethod)
+        {
+            string m = (rawMethod ?? string.Empty).Trim().ToUpperInvariant();
+            if (m == "CASH" || m == "CSH") return "CASH";
+            if (m == "CHEQUE" || m == "CHQ") return "CHEQUE";
+            if (m == "JUICE") return "JUICE";
+            if (m == "BLINK") return "BLINK";
+            if (m == "MYT MONEY" || m == "MYTMONEY") return "MYT MONEY";
+            if (m == "BANK_TRANSFER" || m == "BTR" || m == "QR" || m == "QR CODE" || m == "CARD" || m == "ONLINE") return "BANK_TRANSFER";
+            return m;
+        }
+
+        private async Task<(List<ZgasBatchRequest> Batches, List<string> ValidationErrors, int SkippedCount)> BuildPendingZgasBatchesAsync(
+            string targetDate,
+            string deviceId)
+        {
+            var validationErrors = new List<string>();
+            var batches = new List<ZgasBatchRequest>();
+            int skippedCount = 0;
+
+            if (_zgasSettings.LedgerType <= 0)
+                validationErrors.Add("ZgasGlMapping:LedgerType must be configured (> 0).");
+            if (string.IsNullOrWhiteSpace(_zgasSettings.CustomerCollectiveCode))
+                validationErrors.Add("ZgasGlMapping:CustomerCollectiveCode (SAC) must be configured.");
+            if (string.IsNullOrWhiteSpace(_zgasSettings.CustomerControlAccount))
+                validationErrors.Add("ZgasGlMapping:CustomerControlAccount (ACC) must be configured.");
+
+            // Fetch unprocessed payments for this exact device
+            var devicePayments = await _dbContext.StagingSalesInvoicePayments
+                .AsNoTracking()
+                .Where(p => !p.IsProcessedByX3 && p.DeviceId == deviceId && p.Amount > 0)
+                .OrderBy(p => p.PaymentId)
+                .ToListAsync();
+
+            // Filter strictly to targetDate
+            var todaysPayments = devicePayments.Where(p =>
+            {
+                string rowDate = NormalizeYyyyMmDd(p.CreatedAt) ?? p.SyncedAt.ToLocalTime().ToString("yyyyMMdd");
+                return string.Equals(rowDate, targetDate, StringComparison.Ordinal);
+            }).ToList();
+
+            var siteCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var batchMap = new Dictionary<string, ZgasBatchRequest>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var p in todaysPayments)
+            {
+                string normalizedMethod = NormalizeZgasPaymentMethod(p.PaymentMethod);
+                if (string.Equals(normalizedMethod, "CREDIT", StringComparison.OrdinalIgnoreCase))
+                {
+                    skippedCount++;
+                    continue;
+                }
+
+                string docTypeUpper = (p.DocumentType ?? string.Empty).Trim().ToUpperInvariant();
+                string txType;
+                if (docTypeUpper == "CREDIT_NOTE")
+                {
+                    // Digital refunds are NOT applicable per business rule — only CASH and CHEQUE refunds
+                    if (normalizedMethod != "CASH" && normalizedMethod != "CHEQUE")
+                    {
+                        skippedCount++;
+                        continue;
+                    }
+                    txType = "CREDIT_NOTE_REFUND";
+                }
+                else if (docTypeUpper == "OPEN_INVOICE_COLLECTION")
+                {
+                    txType = "OPEN_INVOICE_COLLECTION";
+                }
+                else
+                {
+                    txType = "INVOICE_RECEIPT";
+                }
+
+                // Zero-fallback lookup of EntryType (TYP) & Journal (JOU)
+                if (!_zgasSettings.TransactionTypes.TryGetValue(txType, out var txCfg) ||
+                    string.IsNullOrWhiteSpace(txCfg.EntryType))
+                {
+                    validationErrors.Add($"ZgasGlMapping:TransactionTypes:{txType}:EntryType is missing.");
+                    continue;
+                }
+
+                // Zero-fallback lookup of GL Account (ACC) & Journal (JOU) for this payment method
+                if (!_zgasSettings.MethodAccounts.TryGetValue(normalizedMethod, out var methodCfg) ||
+                    string.IsNullOrWhiteSpace(methodCfg.Account))
+                {
+                    validationErrors.Add($"PaymentId {p.PaymentId}: No GL Account configured under ZgasGlMapping:MethodAccounts for '{normalizedMethod}'.");
+                    continue;
+                }
+
+                string journal = !string.IsNullOrWhiteSpace(methodCfg.Journal)
+                    ? methodCfg.Journal.Trim().ToUpperInvariant()
+                    : txCfg.Journal.Trim().ToUpperInvariant();
+                if (string.IsNullOrWhiteSpace(journal))
+                {
+                    validationErrors.Add($"PaymentId {p.PaymentId}: No Journal (JOU) configured for '{txType}' / '{normalizedMethod}'.");
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(p.Currency))
+                {
+                    validationErrors.Add($"PaymentId {p.PaymentId}: Currency (CUR) is missing.");
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(p.CustomerCode))
+                {
+                    validationErrors.Add($"PaymentId {p.PaymentId}: CustomerCode (BPR) is missing.");
+                    continue;
+                }
+
+                // Zero-fallback Financial Site (FCY) resolution
+                string rawSiteKey = (p.SalesSite ?? string.Empty).Trim().ToUpperInvariant();
+                if (!siteCache.TryGetValue(rawSiteKey, out var financialSite))
+                {
+                    try
+                    {
+                        financialSite = await _soapService.ResolveStrictFinancialSiteAsync(p.SalesSite);
+                        siteCache[rawSiteKey] = financialSite;
+                    }
+                    catch (Exception siteEx)
+                    {
+                        validationErrors.Add($"PaymentId {p.PaymentId}: {siteEx.Message}");
+                        continue;
+                    }
+                }
+
+                string entryType = txCfg.EntryType.Trim().ToUpperInvariant();
+                string currency = p.Currency.Trim().ToUpperInvariant();
+                string groupKey = $"{txType}|{financialSite}|{currency}|{entryType}|{journal}";
+
+                if (!batchMap.TryGetValue(groupKey, out var batch))
+                {
+                    batch = new ZgasBatchRequest
+                    {
+                        GroupKey = groupKey,
+                        TransactionType = txType,
+                        EntryType = entryType,
+                        Journal = journal,
+                        FinancialSite = financialSite,
+                        Currency = currency,
+                        AccountingDate = targetDate
+                    };
+                    batchMap[groupKey] = batch;
+                }
+
+                batch.Lines.Add(new ZgasBatchLineItem
+                {
+                    PaymentId = p.PaymentId,
+                    DocumentId = p.DocumentId,
+                    X3InvoiceDocumentId = p.X3InvoiceDocumentId,
+                    CustomerCode = p.CustomerCode.Trim(),
+                    CustomerName = p.CustomerName,
+                    PaymentMethod = p.PaymentMethod,
+                    NormalizedMethod = normalizedMethod,
+                    MethodGlAccount = methodCfg.Account.Trim(),
+                    Amount = p.Amount,
+                    ChequeNumber = p.ChequeNumber,
+                    QrTransactionRef = p.QrTransactionRef
+                });
+            }
+
+            // Deterministic ordering: Invoice Receipts -> Open-Invoice Collections -> Refunds
+            int Rank(string t) => t switch
+            {
+                "INVOICE_RECEIPT" => 1,
+                "OPEN_INVOICE_COLLECTION" => 2,
+                "CREDIT_NOTE_REFUND" => 3,
+                _ => 9
+            };
+
+            batches = batchMap.Values
+                .OrderBy(b => Rank(b.TransactionType))
+                .ThenBy(b => b.FinancialSite, StringComparer.Ordinal)
+                .ThenBy(b => b.Journal, StringComparer.Ordinal)
+                .ToList();
+
+            return (batches, validationErrors.Distinct().ToList(), skippedCount);
         }
 
         [HttpGet("sync-responses/latest")]

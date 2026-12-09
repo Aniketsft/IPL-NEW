@@ -24,9 +24,14 @@ class SalesReportPdfService {
     List<Map<String, dynamic>> productRows = const [],
     String? salesman,
     String? storeCode,
+    bool isDuplicate = false,
+    int? copyNumber,
   }) async {
     final d = ThermalDoc();
 
+    if (isDuplicate) {
+      d.duplicateBanner(copyNumber: copyNumber);
+    }
     d.companyHeader();
     d.line(' Salesman  : ${salesman ?? ThermalSession.username}');
     d.line(' Store     : ${storeCode ?? ThermalSession.siteCode}');
@@ -119,6 +124,8 @@ class SalesReportPdfService {
     String? salesman,
     String? reportDate,
     bool isHistoricalDate = false,
+    bool isDuplicate = false,
+    int? copyNumber,
   }) async {
     final d = ThermalDoc();
     final stamp = DateFormat('yyyyMMddHHmm').format(DateTime.now());
@@ -126,6 +133,9 @@ class SalesReportPdfService {
         ? reportDate
         : DateFormat('dd MMM yyyy').format(DateTime.now());
 
+    if (isDuplicate) {
+      d.duplicateBanner(copyNumber: copyNumber);
+    }
     d.center(ThermalCompany.name, bold: true);
     d.blank();
     d.line(' VAT : ${ThermalCompany.vatNo}');
@@ -214,9 +224,16 @@ class SalesReportPdfService {
     d.blank();
   }
 
-  Future<Uint8List> generateEodReportPdf(EodReportModel data) async {
+  Future<Uint8List> generateEodReportPdf(
+    EodReportModel data, {
+    bool isDuplicate = false,
+    int? copyNumber,
+  }) async {
     final d = ThermalDoc();
 
+    if (isDuplicate) {
+      d.duplicateBanner(copyNumber: copyNumber);
+    }
     d.center(ThermalCompany.name, bold: true);
     d.blank();
     d.line('    DAILY CASH COLLECTION REPORT @ ${data.reportDate}', bold: true);

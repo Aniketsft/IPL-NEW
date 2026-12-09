@@ -3,12 +3,17 @@ import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../../../../../core/widgets/industrial_module_layout.dart';
 import '../../../../../core/network_service.dart';
+import '../../../../../core/services/device_info_service.dart';
+import '../../../../../core/services/printer_service.dart';
 import '../../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../../auth/presentation/bloc/auth_state.dart';
+import '../../../data/local/local_database_helper.dart';
 import '../../../data/repositories/transaction_history_repository.dart';
 import '../../../data/repositories/sales_invoice_product_repository.dart';
+import '../../../data/services/eod_zgas_service.dart';
 import '../../../domain/services/sales_report_pdf_service.dart';
 import '../../widgets/print_or_preview_dialog.dart';
+import 'eod_zgas_screen.dart';
 
 class SalesReportsScreen extends StatefulWidget {
   final List<String> permissions;
@@ -103,6 +108,9 @@ class _SalesReportsScreenState extends State<SalesReportsScreen> {
       );
 
       final pdfService = SalesReportPdfService();
+      final summaryKey = 'SALES_SUMMARY:${DateFormat('yyyyMMdd').format(selectedDate)}';
+      final existingPrints = await LocalDatabaseHelper.instance.getDocumentPrintCount(summaryKey);
+      final isDup = existingPrints >= 1;
 
       if (mounted) {
         setState(() => _isLoadingInvoice = false);
@@ -110,10 +118,16 @@ class _SalesReportsScreenState extends State<SalesReportsScreen> {
           context: context,
           title: 'Invoice Summary',
           subtitle: DateFormat('dd MMM yyyy').format(selectedDate),
+          documentKey: summaryKey,
+          documentType: 'SALES_SUMMARY',
+          forceDuplicate: isDup,
+          copyNumber: existingPrints + 1,
           onGeneratePdf: () => pdfService.generateInvoiceSummaryPdf(
             invoices: invoices,
             reportDate: DateFormat('dd MMM yyyy').format(selectedDate),
             productRows: productRows,
+            isDuplicate: isDup,
+            copyNumber: existingPrints + 1,
           ),
         );
       }
@@ -210,6 +224,9 @@ class _SalesReportsScreenState extends State<SalesReportsScreen> {
       }
 
       final pdfService = SalesReportPdfService();
+      final stockKey = 'STOCK_PREVIEW:$selectedWarehouse:${DateFormat('yyyyMMdd').format(selectedDate)}';
+      final existingStockPrints = await LocalDatabaseHelper.instance.getDocumentPrintCount(stockKey);
+      final isStockDup = existingStockPrints >= 1;
 
       if (mounted) {
         setState(() => _isLoadingStock = false);
@@ -217,11 +234,17 @@ class _SalesReportsScreenState extends State<SalesReportsScreen> {
           context: context,
           title: 'Stock Preview',
           subtitle: '${selectedWarehouse == 'ALL' ? 'All Warehouses' : selectedWarehouse} • $formattedDate',
+          documentKey: stockKey,
+          documentType: 'STOCK_PREVIEW',
+          forceDuplicate: isStockDup,
+          copyNumber: existingStockPrints + 1,
           onGeneratePdf: () => pdfService.generateStockPreviewPdf(
             items: items,
             warehouseLabel: selectedWarehouse == 'ALL' ? 'All Warehouses' : selectedWarehouse,
             reportDate: formattedDate,
             isHistoricalDate: isHistoricalDate,
+            isDuplicate: isStockDup,
+            copyNumber: existingStockPrints + 1,
           ),
         );
       }
@@ -238,6 +261,20 @@ class _SalesReportsScreenState extends State<SalesReportsScreen> {
     }
   }
 
+  bool _hasEodReprintPermission() {
+    final perms = Set<String>.from(widget.permissions);
+    try {
+      final authState = context.read<AuthBloc>().state;
+      if (authState is Authenticated) {
+        perms.addAll(authState.permissions);
+      }
+    } catch (_) {}
+    return perms.any((p) =>
+        p.toLowerCase() == 'logistics.sales.eod_reprint' ||
+        p.toLowerCase().startsWith('logistics.sales.eod_reprint.') ||
+        p == '*');
+  }
+
   Future<void> _handleEodReport() async {
     final bool canPickPast = _canSelectPreviousDate(context);
     final selectedDate = _effectiveReportDate(canPickPast);
@@ -245,24 +282,133 @@ class _SalesReportsScreenState extends State<SalesReportsScreen> {
     setState(() => _isLoadingEod = true);
 
     try {
+      // Strictly gate EOD printing behind Sage X3 ZGAS SOAP completion + 1 printout/day rule
+      final eodService = EodZgasService(context.read<NetworkService>());
+      final zgasStatus = await eodService.fetchStatus(date: selectedDate);
+
+      if (!zgasStatus.isCompleted) {
+        if (mounted) {
+          setState(() => _isLoadingEod = false);
+          await showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('End of Day SOAP Required', style: TextStyle(fontWeight: FontWeight.bold)),
+              content: const Text(
+                'End of Day report printing is locked until all Sage X3 ZGAS SOAP requests succeed for this device.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('CLOSE'),
+                ),
+                ElevatedButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => EodZgasScreen(permissions: widget.permissions),
+                      ),
+                    );
+                  },
+                  child: const Text('OPEN END OF DAY (X3)'),
+                ),
+              ],
+            ),
+          );
+        }
+        return;
+      }
+
+      final bool alreadyPrinted = zgasStatus.hasPrinted;
+      final bool canReprint = zgasStatus.canReprint || _hasEodReprintPermission();
+
+      if (alreadyPrinted && !canReprint) {
+        if (mounted) {
+          setState(() => _isLoadingEod = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'End of Day report already printed (1 printout per day limit). EOD Reprint permission is required for a duplicate.',
+              ),
+              backgroundColor: Colors.orange,
+              duration: Duration(seconds: 4),
+            ),
+          );
+        }
+        return;
+      }
+
       final repo = TransactionHistoryRepository();
       final eodData = await repo.getEodReportData(selectedDate);
-
       final pdfService = SalesReportPdfService();
+      final int copyNumber = alreadyPrinted ? (zgasStatus.printCount + 1) : 1;
+      final String eodKey = 'EOD:${zgasStatus.eodDate}:${DeviceInfoService.instance.deviceId}';
 
       if (mounted) {
         setState(() => _isLoadingEod = false);
-        await PrintOrPreviewDialog.show(
-          context: context,
-          title: 'End of Day Summary',
-          subtitle: DateFormat('dd MMM yyyy').format(selectedDate),
-          onGeneratePdf: () => pdfService.generateEodReportPdf(eodData),
+        final bool confirmedPrint = await showDialog<bool>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: Text(
+                  alreadyPrinted ? 'Reprint End of Day (DUPLICATE)' : 'Print Original End of Day (1/1)',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                content: Text(
+                  alreadyPrinted
+                      ? 'This will print DUPLICATE Copy #$copyNumber of the End of Day report via Bluetooth.'
+                      : 'ZGAS SOAP succeeded. This will print your 1 allowed original End of Day report for ${DateFormat('dd MMM yyyy').format(selectedDate)} via Bluetooth.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: const Text('CANCEL'),
+                  ),
+                  ElevatedButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: Text(alreadyPrinted ? 'PRINT DUPLICATE' : 'PRINT ORIGINAL'),
+                  ),
+                ],
+              ),
+            ) ??
+            false;
+
+        if (!confirmedPrint || !mounted) return;
+
+        setState(() => _isLoadingEod = true);
+        final pdfBytes = await pdfService.generateEodReportPdf(
+          eodData,
+          isDuplicate: alreadyPrinted,
+          copyNumber: copyNumber,
         );
+        final ok = await PrinterService.instance.printPdfViaBluetooth(
+          pdfBytes: pdfBytes,
+          documentName: 'EOD_${zgasStatus.eodDate}.pdf',
+          documentKey: eodKey,
+          documentType: 'EOD',
+          forceDuplicate: alreadyPrinted,
+          copyNumber: copyNumber,
+        );
+        if (ok) {
+          await eodService.markPrinted(date: selectedDate, isReprint: alreadyPrinted);
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  alreadyPrinted
+                      ? 'Duplicate EOD Report (Copy #$copyNumber) printed.'
+                      : 'Original End of Day Report printed (1/1 daily limit used).',
+                ),
+                backgroundColor: const Color(0xFF10B981),
+              ),
+            );
+          }
+        }
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e')),
+          SnackBar(content: Text('Error: ${e.toString().replaceFirst('Exception: ', '')}'), backgroundColor: Colors.red),
         );
       }
     } finally {

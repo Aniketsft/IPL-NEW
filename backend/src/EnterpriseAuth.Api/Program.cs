@@ -161,6 +161,9 @@ builder.Services.Configure<SyncSettings>(builder.Configuration.GetSection("SyncS
 // Configure EodSettings
 builder.Services.Configure<EodSettings>(builder.Configuration.GetSection("EodSettings"));
 
+// Configure ZgasGlMappingSettings (strict zero-fallback EOD ZGAS GL config)
+builder.Services.Configure<ZgasGlMappingSettings>(builder.Configuration.GetSection("ZgasGlMapping"));
+
 // JWT Authentication
 var jwtSettings = builder.Configuration.GetSection("Jwt");
 var jwtKey = jwtSettings["Key"];
@@ -235,6 +238,7 @@ using (var scope = app.Services.CreateScope())
     await DbInitializer.MigrateFinalDecommissionAsync(scanContext);
     await DbInitializer.MigrateStagingTableAsync(scanContext);
     await DbInitializer.MigrateFiscalisationAsync(scanContext);
+    await DbInitializer.MigrateSalesEodZgasAsync(scanContext);
 }
 
 // Configure the HTTP request pipeline.
@@ -285,6 +289,11 @@ app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+// Lightweight fleet-safe health probe (0 DB hits, bypasses auth & rate limiting)
+app.MapGet("/api/health", () => Results.Ok(new { status = "online" }))
+   .AllowAnonymous()
+   .DisableRateLimiting();
 
 app.MapControllers();
 
