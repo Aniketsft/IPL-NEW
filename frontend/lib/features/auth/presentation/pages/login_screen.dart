@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:enterprise_auth_mobile/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:enterprise_auth_mobile/features/auth/presentation/bloc/auth_event.dart';
 import 'package:enterprise_auth_mobile/features/auth/presentation/bloc/auth_state.dart';
@@ -59,7 +58,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Widget _buildLogo() {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final orange = theme.primaryColor;
 
     return Column(
@@ -70,20 +68,13 @@ class _LoginScreenState extends State<LoginScreen> {
             color: theme.cardColor,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: orange.withValues(alpha: 0.3)),
-            boxShadow: isDark ? null : [
-              BoxShadow(
-                color: orange.withValues(alpha: 0.1),
-                blurRadius: 20,
-                offset: const Offset(0, 10),
-              ),
-            ],
           ),
           child: Icon(
             Icons.lock_person_rounded,
             size: 64,
             color: orange,
           ),
-        ).animate().scale(duration: 600.ms, curve: Curves.easeOutBack),
+        ),
         const SizedBox(height: 24),
         Text(
           'HIPO CLOUD',
@@ -93,7 +84,7 @@ class _LoginScreenState extends State<LoginScreen> {
             fontWeight: FontWeight.bold,
             letterSpacing: 2,
           ),
-        ).animate().fadeIn(delay: 200.ms),
+        ),
       ],
     );
   }
@@ -107,14 +98,7 @@ class _LoginScreenState extends State<LoginScreen> {
       decoration: BoxDecoration(
         color: theme.cardColor,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.05)),
-        boxShadow: isDark ? null : [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 15,
-            offset: const Offset(0, 5),
-          ),
-        ],
+        border: Border.all(color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.08)),
       ),
       child: Form(
         key: _formKey,
@@ -158,7 +142,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         )
                       : const Text('LOGIN'),
-                ).animate().fadeIn(delay: 600.ms);
+                );
               },
             ),
             const SizedBox(height: 24),
@@ -176,7 +160,7 @@ class _LoginScreenState extends State<LoginScreen> {
           ],
         ),
       ),
-    ).animate().fadeIn(delay: 500.ms).slideY(begin: 0.1);
+    );
   }
 
   Widget _buildTextFormField({

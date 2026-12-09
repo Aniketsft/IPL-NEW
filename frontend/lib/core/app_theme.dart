@@ -1,5 +1,24 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+
+/// Fast, low-overdraw Android route transition (avoids Material 3's heavy
+/// ZoomPageTransitionsBuilder full-screen layer scaling on low-end GPUs).
+class _FastFadePageTransitionsBuilder extends PageTransitionsBuilder {
+  const _FastFadePageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    return FadeTransition(
+      opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+      child: child,
+    );
+  }
+}
 
 class AppTheme {
   static const Color primaryAmber = Color(0xFFFF9800);
@@ -24,6 +43,11 @@ class AppTheme {
       primaryColor: primaryAmber,
       scaffoldBackgroundColor: bgColor,
       cardColor: surfaceColor,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: _FastFadePageTransitionsBuilder(),
+        },
+      ),
       
       colorScheme: ColorScheme.fromSeed(
         seedColor: primaryAmber,
@@ -45,9 +69,7 @@ class AppTheme {
         color: isDark ? Colors.white.withValues(alpha: 0.7) : Colors.black.withValues(alpha: 0.54),
       ),
 
-      textTheme: GoogleFonts.outfitTextTheme(
-        (isDark ? ThemeData.dark() : ThemeData.light()).textTheme,
-      ).apply(
+      textTheme: (isDark ? ThemeData.dark() : ThemeData.light()).textTheme.apply(
         bodyColor: textColor,
         displayColor: textColor,
       ).copyWith(
@@ -67,7 +89,7 @@ class AppTheme {
         color: surfaceColor,
         elevation: isDark ? 0 : 2,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        clipBehavior: Clip.antiAlias,
+        clipBehavior: Clip.none,
       ),
 
       tabBarTheme: TabBarThemeData(
@@ -131,7 +153,6 @@ class AppTheme {
           color: isDark ? Colors.white : Colors.black87,
           fontSize: 20,
           fontWeight: FontWeight.bold,
-          fontFamily: GoogleFonts.outfit().fontFamily,
         ),
       ),
     );

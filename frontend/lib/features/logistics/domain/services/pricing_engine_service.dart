@@ -41,6 +41,14 @@ class PricingEngineService {
   /// Candidate rules from SQLite are strictly independent of quantity; quantity brackets
   /// and FOC tiers are evaluated in memory against these exact X3 rows.
   static final Map<String, List<Map<String, dynamic>>> _candidateRulesCache = {};
+  static const int _maxCacheEntries = 200;
+
+  static void _cachePut(String key, List<Map<String, dynamic>> rows) {
+    if (_candidateRulesCache.length >= _maxCacheEntries) {
+      _candidateRulesCache.remove(_candidateRulesCache.keys.first);
+    }
+    _candidateRulesCache[key] = rows;
+  }
 
   /// Clears the in-memory candidate rules cache.
   static void clearCache() {
@@ -109,7 +117,7 @@ class PricingEngineService {
         customerBpcsho, customerBpcsho, sku,
         sku,
       ]);
-        _candidateRulesCache[cacheKey] = t40Results;
+        _cachePut(cacheKey, t40Results);
       }
 
       Map<String, dynamic>? winningT40Row;
@@ -177,18 +185,20 @@ class PricingEngineService {
       }
 
       final finalResult = facilityResult ?? PricingResult.empty();
-      _printFacilityMatrix(
-        customerCode: customerCode,
-        bcgcod: bcgcod,
-        siteCode: effectiveSite,
-        facilityFlag: facilityFlag,
-        sku: sku,
-        qty: qty,
-        todayStr: todayStr,
-        rawT40Rules: t40Results,
-        winningRule: winningT40Row,
-        finalResult: finalResult,
-      );
+      if (kDebugMode) {
+        _printFacilityMatrix(
+          customerCode: customerCode,
+          bcgcod: bcgcod,
+          siteCode: effectiveSite,
+          facilityFlag: facilityFlag,
+          sku: sku,
+          qty: qty,
+          todayStr: todayStr,
+          rawT40Rules: t40Results,
+          winningRule: winningT40Row,
+          finalResult: finalResult,
+        );
+      }
 
       // Facility customer must have T40 rule; if none found, return empty
       return finalResult;
@@ -240,30 +250,32 @@ class PricingEngineService {
       sku, customerBpcsho, customerCode,
       sku, effectiveSite, effectiveSite,
     ]);
-      _candidateRulesCache[cacheKey] = results;
+      _cachePut(cacheKey, results);
     }
 
-    final List<_CandidateRuleEval> candidateLogs = [];
+    final List<_CandidateRuleEval>? candidateLogs = kDebugMode ? <_CandidateRuleEval>[] : null;
 
     if (results.isEmpty) {
-      _printCommercialMatrix(
-        customerCode: customerCode,
-        bcgcod: bcgcod,
-        tsccod: tsccod,
-        bpcsho: customerBpcsho,
-        siteCode: effectiveSite,
-        facilityFlag: facilityFlag,
-        sku: sku,
-        qty: qty,
-        todayStr: todayStr,
-        evaluations: candidateLogs,
-        winningBasePrice: null,
-        winningBasePricePriority: null,
-        candidateDiscount: null,
-        candidateDiscountPriority: null,
-        discountProtectionPassed: false,
-        finalResult: PricingResult.empty(),
-      );
+      if (kDebugMode) {
+        _printCommercialMatrix(
+          customerCode: customerCode,
+          bcgcod: bcgcod,
+          tsccod: tsccod,
+          bpcsho: customerBpcsho,
+          siteCode: effectiveSite,
+          facilityFlag: facilityFlag,
+          sku: sku,
+          qty: qty,
+          todayStr: todayStr,
+          evaluations: candidateLogs!,
+          winningBasePrice: null,
+          winningBasePricePriority: null,
+          candidateDiscount: null,
+          candidateDiscountPriority: null,
+          discountProtectionPassed: false,
+          finalResult: PricingResult.empty(),
+        );
+      }
       return PricingResult.empty();
     }
 
@@ -305,45 +317,25 @@ class PricingEngineService {
       final String? validTo = row['validTo']?.toString()?.trim();
       // 1. Date Validity Gate (Primary Filter)
       if (validFrom != null && validFrom.isNotEmpty && validFrom != '1753-01-01' && validFrom != '1900-01-01' && validFrom.compareTo(todayStr) > 0) {
-        candidateLogs.add(_CandidateRuleEval(
-          pli: pliCode,
-          priority: priority,
-          ruleType: ruleType,
-          matchKey1: matchKey1,
-          matchKey2: matchKey2,
-          basePrice: basePrice,
-          discountPct: discountPct,
-          discountAmt: discountAmt,
-          validFrom: validFrom ?? '',
-          validTo: validTo ?? '',
-          status: '[SKIP] Inactive future rule (validFrom: $validFrom > $todayStr)',
-        ));
+        if (candidateLogs != null) {
+          candidateLogs.add(_CandidateRuleEval(
+            pli: pliCode,
+            priority: priority,
+            ruleType: ruleType,
+            matchKey1: matchKey1,
+            matchKey2: matchKey2,
+            basePrice: basePrice,
+            discountPct: discountPct,
+            discountAmt: discountAmt,
+            validFrom: validFrom,
+            validTo: validTo ?? '',
+            status: '[SKIP] Inactive future rule (validFrom: $validFrom > $todayStr)',
+          ));
+        }
         continue;
       }
       if (validTo != null && validTo.isNotEmpty && validTo != '1753-01-01' && validTo != '1900-01-01' && validTo.compareTo(todayStr) < 0) {
-        candidateLogs.add(_CandidateRuleEval(
-          pli: pliCode,
-          priority: priority,
-          ruleType: ruleType,
-          matchKey1: matchKey1,
-          matchKey2: matchKey2,
-          basePrice: basePrice,
-          discountPct: discountPct,
-          discountAmt: discountAmt,
-          validFrom: validFrom ?? '',
-          validTo: validTo ?? '',
-          status: '[SKIP] Expired rule (validTo: $validTo < $todayStr)',
-        ));
-        continue;
-      }
-
-      final int isQtyBased = _toInt(row['isQtyBased'], 1);
-      final double minQty = _toDouble(row['minQty']);
-      final double maxQty = _toDouble(row['maxQty'], 999999.0);
-      final double mQty = maxQty <= 0 ? 999999.0 : maxQty;
-
-      if (isQtyBased == 2) {
-        if (qty < minQty || qty > mQty) {
+        if (candidateLogs != null) {
           candidateLogs.add(_CandidateRuleEval(
             pli: pliCode,
             priority: priority,
@@ -354,9 +346,35 @@ class PricingEngineService {
             discountPct: discountPct,
             discountAmt: discountAmt,
             validFrom: validFrom ?? '',
-            validTo: validTo ?? '',
-            status: '[SKIP] Qty $qty outside bracket [$minQty - $mQty]',
+            validTo: validTo,
+            status: '[SKIP] Expired rule (validTo: $validTo < $todayStr)',
           ));
+        }
+        continue;
+      }
+
+      final int isQtyBased = _toInt(row['isQtyBased'], 1);
+      final double minQty = _toDouble(row['minQty']);
+      final double maxQty = _toDouble(row['maxQty'], 999999.0);
+      final double mQty = maxQty <= 0 ? 999999.0 : maxQty;
+
+      if (isQtyBased == 2) {
+        if (qty < minQty || qty > mQty) {
+          if (candidateLogs != null) {
+            candidateLogs.add(_CandidateRuleEval(
+              pli: pliCode,
+              priority: priority,
+              ruleType: ruleType,
+              matchKey1: matchKey1,
+              matchKey2: matchKey2,
+              basePrice: basePrice,
+              discountPct: discountPct,
+              discountAmt: discountAmt,
+              validFrom: validFrom ?? '',
+              validTo: validTo ?? '',
+              status: '[SKIP] Qty $qty outside bracket [$minQty - $mQty]',
+            ));
+          }
           continue;
         }
       }
@@ -413,7 +431,7 @@ class PricingEngineService {
       final bool isPriceRule = (ruleType == 2) || (ruleType == 0 && basePrice > 0);
       final bool isDiscountRule = (ruleType == 1) || (ruleType == 0 && basePrice == 0 && (discountPct > 0 || discountAmt > 0 || hasFoc));
 
-      final List<String> matchStatuses = [];
+      final List<String>? matchStatuses = kDebugMode ? <String>[] : null;
 
       // 1. Evaluate Base Price (PRIPRO = 2)
       if (isPriceRule && basePrice > 0) {
@@ -431,7 +449,7 @@ class PricingEngineService {
             focItemSku: focSku,
             focQuantity: focQuantity,
           );
-          matchStatuses.add('[WINNING BASE] Rs ${basePrice.toStringAsFixed(2)} (Prio: $priority)');
+          matchStatuses?.add('[WINNING BASE] Rs ${basePrice.toStringAsFixed(2)} (Prio: $priority)');
         } else if (priority == bestBasePricePriority) {
           // Priority Tie-breaker for Price: Pick the minimum price
           if (basePrice < bestBasePrice.basePrice) {
@@ -447,12 +465,12 @@ class PricingEngineService {
               focItemSku: focSku,
               focQuantity: focQuantity,
             );
-            matchStatuses.add('[WINNING BASE] Min-price tie-break won (Rs ${basePrice.toStringAsFixed(2)} < Rs ${bestBasePrice.basePrice.toStringAsFixed(2)})');
+            matchStatuses?.add('[WINNING BASE] Min-price tie-break won (Rs ${basePrice.toStringAsFixed(2)} < Rs ${bestBasePrice.basePrice.toStringAsFixed(2)})');
           } else {
-            matchStatuses.add('[SKIP BASE] Equal prio ($priority) but higher/equal price');
+            matchStatuses?.add('[SKIP BASE] Equal prio ($priority) but higher/equal price');
           }
         } else {
-          matchStatuses.add('[SKIP BASE] Lower prio ($priority > $bestBasePricePriority)');
+          matchStatuses?.add('[SKIP BASE] Lower prio ($priority > $bestBasePricePriority)');
         }
       }
 
@@ -474,7 +492,7 @@ class PricingEngineService {
               focItemSku: focSku,
               focQuantity: focQuantity,
             );
-            matchStatuses.add('[CANDIDATE DISC] ${discountPct > 0 ? '$discountPct%' : 'Rs $discountAmt'}${hasFoc ? ' + FOC' : ''} (Prio: $priority)');
+            matchStatuses?.add('[CANDIDATE DISC] ${discountPct > 0 ? '$discountPct%' : 'Rs $discountAmt'}${hasFoc ? ' + FOC' : ''} (Prio: $priority)');
           } else if (priority == bestDiscountPriority) {
             // Priority Tie-breaker for Discount: Pick the highest discount
             final double currentBestMaxDisc = bestDiscount.discountPct > 0 ? bestDiscount.discountPct : bestDiscount.discountAmountFlat;
@@ -492,51 +510,55 @@ class PricingEngineService {
                 focItemSku: focSku,
                 focQuantity: focQuantity,
               );
-              matchStatuses.add('[CANDIDATE DISC] Max-discount tie-break won');
+              matchStatuses?.add('[CANDIDATE DISC] Max-discount tie-break won');
             } else {
-              matchStatuses.add('[SKIP DISC] Equal prio ($priority) but lower discount');
+              matchStatuses?.add('[SKIP DISC] Equal prio ($priority) but lower discount');
             }
           } else if (bestDiscountPriority != null && priority > bestDiscountPriority) {
-            matchStatuses.add('[SKIP DISC] Lower prio ($priority > $bestDiscountPriority)');
+            matchStatuses?.add('[SKIP DISC] Lower prio ($priority > $bestDiscountPriority)');
           }
         }
       }
 
-      candidateLogs.add(_CandidateRuleEval(
-        pli: pliCode,
-        priority: priority,
-        ruleType: ruleType,
-        matchKey1: matchKey1,
-        matchKey2: matchKey2,
-        basePrice: basePrice,
-        discountPct: discountPct,
-        discountAmt: discountAmt,
-        validFrom: validFrom ?? '',
-        validTo: validTo ?? '',
-        status: matchStatuses.isEmpty ? '[EVALUATED]' : matchStatuses.join(' | '),
-      ));
+      if (candidateLogs != null) {
+        candidateLogs.add(_CandidateRuleEval(
+          pli: pliCode,
+          priority: priority,
+          ruleType: ruleType,
+          matchKey1: matchKey1,
+          matchKey2: matchKey2,
+          basePrice: basePrice,
+          discountPct: discountPct,
+          discountAmt: discountAmt,
+          validFrom: validFrom ?? '',
+          validTo: validTo ?? '',
+          status: (matchStatuses == null || matchStatuses.isEmpty) ? '[EVALUATED]' : matchStatuses.join(' | '),
+        ));
+      }
     }
 
     // A valid base price is mandatory (discount-only matches without a base price cannot form an invoice line).
     if (bestBasePrice == null) {
-      _printCommercialMatrix(
-        customerCode: customerCode,
-        bcgcod: bcgcod,
-        tsccod: tsccod,
-        bpcsho: customerBpcsho,
-        siteCode: effectiveSite,
-        facilityFlag: facilityFlag,
-        sku: sku,
-        qty: qty,
-        todayStr: todayStr,
-        evaluations: candidateLogs,
-        winningBasePrice: null,
-        winningBasePricePriority: null,
-        candidateDiscount: null,
-        candidateDiscountPriority: null,
-        discountProtectionPassed: false,
-        finalResult: PricingResult.empty(),
-      );
+      if (kDebugMode) {
+        _printCommercialMatrix(
+          customerCode: customerCode,
+          bcgcod: bcgcod,
+          tsccod: tsccod,
+          bpcsho: customerBpcsho,
+          siteCode: effectiveSite,
+          facilityFlag: facilityFlag,
+          sku: sku,
+          qty: qty,
+          todayStr: todayStr,
+          evaluations: candidateLogs!,
+          winningBasePrice: null,
+          winningBasePricePriority: null,
+          candidateDiscount: null,
+          candidateDiscountPriority: null,
+          discountProtectionPassed: false,
+          finalResult: PricingResult.empty(),
+        );
+      }
       return PricingResult.empty();
     }
 
@@ -600,24 +622,26 @@ class PricingEngineService {
       focQuantity: finalFocQty,
     );
 
-    _printCommercialMatrix(
-      customerCode: customerCode,
-      bcgcod: bcgcod,
-      tsccod: tsccod,
-      bpcsho: customerBpcsho,
-      siteCode: effectiveSite,
-      facilityFlag: facilityFlag,
-      sku: sku,
-      qty: qty,
-      todayStr: todayStr,
-      evaluations: candidateLogs,
-      winningBasePrice: bestBasePrice,
-      winningBasePricePriority: bestBasePricePriority,
-      candidateDiscount: bestDiscount,
-      candidateDiscountPriority: bestDiscountPriority,
-      discountProtectionPassed: discountProtectionPassed,
-      finalResult: finalResult,
-    );
+    if (kDebugMode) {
+      _printCommercialMatrix(
+        customerCode: customerCode,
+        bcgcod: bcgcod,
+        tsccod: tsccod,
+        bpcsho: customerBpcsho,
+        siteCode: effectiveSite,
+        facilityFlag: facilityFlag,
+        sku: sku,
+        qty: qty,
+        todayStr: todayStr,
+        evaluations: candidateLogs!,
+        winningBasePrice: bestBasePrice,
+        winningBasePricePriority: bestBasePricePriority,
+        candidateDiscount: bestDiscount,
+        candidateDiscountPriority: bestDiscountPriority,
+        discountProtectionPassed: discountProtectionPassed,
+        finalResult: finalResult,
+      );
+    }
 
     return finalResult;
   }

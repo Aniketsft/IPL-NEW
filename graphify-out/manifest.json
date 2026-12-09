@@ -7062,13 +7062,13 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\core\\app_theme.dart": {
-    "mtime": 1780988825.4631152,
-    "ast_hash": "10c76e048f4a4a362d9c573f670c6ddf",
+    "mtime": 1796311059.4538293,
+    "ast_hash": "19d902dc4e5bdb41cd8a3895fc3d1815",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\core\\config\\api_config.dart": {
-    "mtime": 1795504497.5233634,
-    "ast_hash": "05e0f895d9837223484d9b049ce14f3d",
+    "mtime": 1796309093.1344886,
+    "ast_hash": "9a1e596c96a9eda0001f3519b51cc24e",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\core\\config\\auth_config.dart": {
@@ -7107,8 +7107,8 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\core\\services\\printer_service.dart": {
-    "mtime": 1795782550.4042394,
-    "ast_hash": "c0abfe173e6977833569d5e0e204a230",
+    "mtime": 1796313019.4081502,
+    "ast_hash": "f97b32cc4a4f54b412f0854c6ebbee91",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\core\\services\\tcp_print_service.dart": {
@@ -7122,8 +7122,8 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\core\\utils\\audio\\audio_service.dart": {
-    "mtime": 1780988825.5620284,
-    "ast_hash": "cfb397223e5695c5227e127537f38e40",
+    "mtime": 1796313019.552474,
+    "ast_hash": "d64a279ae2659a276c48b0435eb8bc15",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\core\\utils\\barcode_scanner\\barcode_processor.dart": {
@@ -7187,8 +7187,8 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\core\\widgets\\industrial_module_layout.dart": {
-    "mtime": 1794815694.9441247,
-    "ast_hash": "083244d04cc0b7fbb92d243a388da8e3",
+    "mtime": 1796279074.8477964,
+    "ast_hash": "1760ddbb25aa89b7106f7ca56f62197a",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\core\\widgets\\search_picker_sheet.dart": {
@@ -7262,8 +7262,8 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\auth\\presentation\\bloc\\auth_bloc.dart": {
-    "mtime": 1795512343.7297509,
-    "ast_hash": "5d378dd561e7089ad39e9edac50417fd",
+    "mtime": 1796313020.2620986,
+    "ast_hash": "aaba707edc72e785cac2912799325078",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\auth\\presentation\\bloc\\auth_event.dart": {
@@ -7277,13 +7277,13 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\auth\\presentation\\pages\\home_screen.dart": {
-    "mtime": 1795512344.07854,
-    "ast_hash": "81a3b26c51d4204695086cb1456ad1b2",
+    "mtime": 1796313020.4486258,
+    "ast_hash": "83389b6028c2f38918e157c6b2d850b9",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\auth\\presentation\\pages\\login_screen.dart": {
-    "mtime": 1791355031.5967176,
-    "ast_hash": "6a3aaaef49eb9d928aa11305e0208095",
+    "mtime": 1796313020.589193,
+    "ast_hash": "ba3874fe231e139fb9acd12f9be3bda6",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\inventory\\ui\\screens\\picking_screen.dart": {
@@ -7302,8 +7302,8 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\data\\local\\local_database_helper.dart": {
-    "mtime": 1795767595.0386026,
-    "ast_hash": "3190beeed9dbe7ea112a205a3756dca7",
+    "mtime": 1796313020.9105086,
+    "ast_hash": "b0ce0fdaac44408638dde82a473cd982",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\data\\models\\credit_note_model.dart": {
@@ -7342,8 +7342,8 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\data\\models\\sales_invoice_item_stock_model.dart": {
-    "mtime": 1793081444.2109082,
-    "ast_hash": "b583d060becbe89ec17cb0dc3c35338a",
+    "mtime": 1796279075.2300274,
+    "ast_hash": "5d5d2089358991634a78364db96c682b",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\data\\models\\sales_invoice_product_model.dart": {
@@ -7382,8 +7382,8 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\data\\repositories\\sales_invoice_product_repository.dart": {
-    "mtime": 1795513148.1805046,
-    "ast_hash": "93be1595e8302dd971aaad38ec643130",
+    "mtime": 1796311149.857577,
+    "ast_hash": "8d32767ca686409587cc6bf1ce61cd95",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\data\\repositories\\sales_invoice_sync_repository.dart": {
@@ -7487,8 +7487,8 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\domain\\services\\credit_note_service.dart": {
-    "mtime": 1795767595.4419649,
-    "ast_hash": "10cf1e965f5b2610de456765843d29f0",
+    "mtime": 1796279075.5987306,
+    "ast_hash": "05ade36f006582d4776819b6fa9cb217",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\domain\\services\\document_sequence_service.dart": {
@@ -7497,8 +7497,8 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\domain\\services\\pricing_engine_service.dart": {
-    "mtime": 1794044981.8895555,
-    "ast_hash": "f7e4d2384e624c24acfd5230852c4ef5",
+    "mtime": 1796313021.2069478,
+    "ast_hash": "69bf179187304579bbd0087b203f097a",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\domain\\services\\sales_invoice_pdf_service.dart": {
@@ -7587,8 +7587,8 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\presentation\\bloc\\sales_invoice_bloc.dart": {
-    "mtime": 1795411957.6166966,
-    "ast_hash": "ad27ff60613c37a1f9569f44ddabf6af",
+    "mtime": 1796313863.2968292,
+    "ast_hash": "08f675a5ff5dcffa2fb8811bf300d17e",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\presentation\\bloc\\sales_invoice_cart_cubit.dart": {
@@ -7607,8 +7607,8 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\presentation\\bloc\\sales_invoice_sync_bloc.dart": {
-    "mtime": 1795512344.4934852,
-    "ast_hash": "64a171fd66e8dc2127822f951071b3a3",
+    "mtime": 1796310968.1216986,
+    "ast_hash": "dbea8d0ae5afeda3053a56f5ff4a85a3",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\presentation\\bloc\\sales_invoice_sync_event.dart": {
@@ -7677,8 +7677,8 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\presentation\\pages\\sales_invoice\\add_item_detail_screen.dart": {
-    "mtime": 1795000545.72744,
-    "ast_hash": "65701f11c107c582ea78c6301bb9db0c",
+    "mtime": 1796313021.5327835,
+    "ast_hash": "8ccc6028cd8597bf46291ef9ace9ed39",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\presentation\\pages\\sales_invoice\\amount_only_credit_note_screen.dart": {
@@ -7692,13 +7692,13 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\presentation\\pages\\sales_invoice\\customer_hub_screen.dart": {
-    "mtime": 1794467768.0339084,
-    "ast_hash": "ed4aff11af65f0df51d7489f9b023baf",
+    "mtime": 1796313021.6900876,
+    "ast_hash": "1afc451d5de46d5838eff37a0d694e90",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\presentation\\pages\\sales_invoice\\customer_selection_screen.dart": {
-    "mtime": 1795512344.6776664,
-    "ast_hash": "b8cdf7fc1e2890a8c455de59e3d78ba7",
+    "mtime": 1796313021.8481567,
+    "ast_hash": "8bea5b9d5f9d51de512d6f22f0414e38",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\presentation\\pages\\sales_invoice\\invoice_item_reversal_screen.dart": {
@@ -7707,8 +7707,8 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\presentation\\pages\\sales_invoice\\invoice_preview_screen.dart": {
-    "mtime": 1795767596.3569155,
-    "ast_hash": "e73740167ed999b60c5dfc07e5ca9db9",
+    "mtime": 1796279075.7703483,
+    "ast_hash": "bf22105a0c7ee276ed741fe749cad3d5",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\presentation\\pages\\sales_invoice\\lot_selection_screen.dart": {
@@ -7732,8 +7732,8 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\presentation\\pages\\sales_invoice\\payment_processing_screen.dart": {
-    "mtime": 1795767596.4930687,
-    "ast_hash": "e7b4e3dc0442f56f9ec53cb51d2fab0b",
+    "mtime": 1796279075.8831472,
+    "ast_hash": "4cfb9a2c411bd187f9222ebc2f26e334",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\presentation\\pages\\sales_invoice\\pdf_preview_screen.dart": {
@@ -7742,8 +7742,8 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\presentation\\pages\\sales_invoice\\sales_invoice_product_selection_screen.dart": {
-    "mtime": 1794985415.7405398,
-    "ast_hash": "325643dae741df80f4c57807c0412188",
+    "mtime": 1796313022.039711,
+    "ast_hash": "1fa26f5944ee0cbeabc7a33233732886",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\features\\logistics\\presentation\\pages\\sales_invoice\\sales_menu_screen.dart": {
@@ -7912,8 +7912,8 @@
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\lib\\main.dart": {
-    "mtime": 1794976444.2023294,
-    "ast_hash": "7bb503781b83f5696092250f65335ef8",
+    "mtime": 1796313022.1988132,
+    "ast_hash": "dba9554f17af6c7020efc4f495fedb89",
     "semantic_hash": ""
   },
   "D:\\enterprise_auth_system\\frontend\\linux\\flutter\\generated_plugin_registrant.cc": {

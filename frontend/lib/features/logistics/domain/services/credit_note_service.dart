@@ -90,6 +90,8 @@ class CreditNoteService {
       LocalDatabaseHelper.tableSalesInvoiceItemStockDetails,
     );
     final hasStatusCol = stockCols.isEmpty || stockCols.contains('stockStatus');
+    final normWh = warehouse.trim().toUpperCase();
+    final normLoc = location.trim().toUpperCase();
     final normalizedStatus = StockStatus.fromCode(stockStatus).code;
     final updated = await txn.rawUpdate(
       hasStatusCol
@@ -97,7 +99,7 @@ class CreditNoteService {
       UPDATE ${LocalDatabaseHelper.tableSalesInvoiceItemStockDetails} 
       SET totalQty = totalQty + ? 
       WHERE itemCode = ? AND lotNumber = ? AND warehouse = ? AND location = ?
-        AND COALESCE(NULLIF(UPPER(TRIM(stockStatus)), ''), 'A') = ?
+        AND stockStatus = ?
       '''
           : '''
       UPDATE ${LocalDatabaseHelper.tableSalesInvoiceItemStockDetails} 
@@ -105,8 +107,8 @@ class CreditNoteService {
       WHERE itemCode = ? AND lotNumber = ? AND warehouse = ? AND location = ?
       ''',
       hasStatusCol
-          ? [quantity, sku, lotNumber, warehouse, location, normalizedStatus]
-          : [quantity, sku, lotNumber, warehouse, location],
+          ? [quantity, sku, lotNumber, normWh, normLoc, normalizedStatus]
+          : [quantity, sku, lotNumber, normWh, normLoc],
     );
 
     if (updated == 0) {
@@ -115,8 +117,8 @@ class CreditNoteService {
         'itemCode': sku,
         'itemName': itemName,
         'lotNumber': lotNumber,
-        'warehouse': warehouse,
-        'location': location,
+        'warehouse': normWh,
+        'location': normLoc,
         'totalQty': quantity,
         'taxLevel': taxLevel,
         'cce0': cce0,

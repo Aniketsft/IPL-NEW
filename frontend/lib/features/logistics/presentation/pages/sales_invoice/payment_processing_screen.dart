@@ -750,35 +750,6 @@ class _PaymentProcessingScreenState extends State<PaymentProcessingScreen> {
             .where((s) => s.isNotEmpty && s != 'MANUAL' && !s.contains('discount-only'))
             .firstOrNull ?? '';
 
-      // Safe defensive schema verification for paymentTerm and line promotion fields before inserting
-      try {
-        await db.execute('ALTER TABLE ${LocalDatabaseHelper.tableSiInvoices} ADD COLUMN paymentTerm TEXT');
-      } catch (_) {}
-      try {
-        await db.execute('ALTER TABLE ${LocalDatabaseHelper.tableSiInvoices} ADD COLUMN isFiscalised INTEGER DEFAULT 0');
-      } catch (_) {}
-      try {
-        await db.execute('ALTER TABLE ${LocalDatabaseHelper.tableSiInvoices} ADD COLUMN fiscalQrBase64 TEXT');
-      } catch (_) {}
-      try {
-        await db.execute('ALTER TABLE ${LocalDatabaseHelper.tableSiInvoices} ADD COLUMN fiscalIrn TEXT');
-      } catch (_) {}
-      try {
-        await db.execute('ALTER TABLE ${LocalDatabaseHelper.tableSiInvoices} ADD COLUMN fiscalAt TEXT');
-      } catch (_) {}
-      try {
-        await db.execute('ALTER TABLE ${LocalDatabaseHelper.tableSiInvoices} ADD COLUMN fiscalHepId TEXT');
-      } catch (_) {}
-      try {
-        await db.execute('ALTER TABLE ${LocalDatabaseHelper.tableSiInvoiceLines} ADD COLUMN mainItemSku TEXT');
-      } catch (_) {}
-      try {
-        await db.execute('ALTER TABLE ${LocalDatabaseHelper.tableSiInvoiceLines} ADD COLUMN discountPercent REAL');
-      } catch (_) {}
-      try {
-        await db.execute('ALTER TABLE ${LocalDatabaseHelper.tableSiInvoiceLines} ADD COLUMN discount3 REAL');
-      } catch (_) {}
-
       // 1. Insert Invoice with Active Selected Sales Rep(s)
       batch.insert(LocalDatabaseHelper.tableSiInvoices, {
         'invoiceId': invoiceId,

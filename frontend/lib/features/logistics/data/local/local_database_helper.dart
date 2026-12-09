@@ -40,7 +40,8 @@ class UnsyncedSummary {
 
 class LocalDatabaseHelper {
   static const _databaseName = "InnodisApp.db";
-  static const _databaseVersion = 102;
+  static const _databaseVersion = 104;
+  static const _schemaHealedPrefsKey = 'db_schema_healed_version';
 
   static const tableScans = 'tbl_scans';
   static const tableOrders = 'tbl_sales_orders';
@@ -342,16 +343,20 @@ class LocalDatabaseHelper {
   static final LocalDatabaseHelper instance =
       LocalDatabaseHelper._privateConstructor();
   static Database? _database;
+  static Future<Database>? _dbInitFuture;
 
   @visibleForTesting
   static void setTestDatabase(Database? db) {
     _database = db;
+    _dbInitFuture = null;
   }
 
-  Future<Database> get database async {
-    if (_database != null) return _database!;
-    _database = await _initDatabase();
-    return _database!;
+  Future<Database> get database {
+    if (_database != null) return Future.value(_database!);
+    return _dbInitFuture ??= _initDatabase().catchError((Object e) {
+      _dbInitFuture = null;
+      throw e;
+    });
   }
 
   Future<void> _safeAddColumn(Database db, String table, String column, String type) async {
@@ -384,6 +389,19 @@ class LocalDatabaseHelper {
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
+
+    // Run one-time schema healing & seed checks only when DB version changes
+    // instead of executing ~90 sequential PRAGMA/DDL/UPDATE round-trips on every cold launch.
+    SharedPreferences? prefs;
+    int healedVersion = 0;
+    try {
+      prefs = await SharedPreferences.getInstance();
+      healedVersion = prefs.getInt(_schemaHealedPrefsKey) ?? 0;
+    } catch (_) {}
+
+    if (healedVersion == _databaseVersion) {
+      return _database!;
+    }
 
     // Schema updates and healing
     await _safeAddColumn(_database!, tableSiInvoices, 'paymentTerm', 'TEXT');
@@ -462,6 +480,16 @@ class LocalDatabaseHelper {
     await _safeAddColumn(_database!, tableDeviceLocations, 'hepProfileId', 'TEXT');
     await _safeAddColumn(_database!, tableDeviceLocations, 'hepApiKey', 'TEXT');
     await _safeAddColumn(_database!, tableDeviceLocations, 'ebsCounterNo', "TEXT DEFAULT '1'");
+    try {
+      await _database!.execute('''
+        CREATE INDEX IF NOT EXISTS idx_si_stock_loc_status
+        ON $tableSalesInvoiceItemStockDetails (location, stockStatus, itemCode)
+      ''');
+      await _database!.execute('''
+        CREATE INDEX IF NOT EXISTS idx_si_stock_wrh_status
+        ON $tableSalesInvoiceItemStockDetails (warehouse, stockStatus, itemCode)
+      ''');
+    } catch (_) {}
     await _safeAddColumn(_database!, tableDeviceLocations, 'isLocked', 'INTEGER DEFAULT 1');
     await _safeAddColumn(_database!, tableDeviceLocations, 'isLicensed', 'INTEGER DEFAULT 1');
     await _safeAddColumn(_database!, tableDeviceLocations, 'licenseStatus', "TEXT DEFAULT 'VALID'");
@@ -758,6 +786,11 @@ class LocalDatabaseHelper {
       await _database!.execute('CREATE INDEX IF NOT EXISTS idx_pricelist_keys ON $tablePriceLists(matchKey1, matchKey2)');
       await _database!.execute('CREATE INDEX IF NOT EXISTS idx_pricelist_key2 ON $tablePriceLists(matchKey2)');
       await _database!.execute('CREATE INDEX IF NOT EXISTS idx_pricelist_pli ON $tablePriceLists(pliCode)');
+      await _database!.execute('CREATE INDEX IF NOT EXISTS idx_si_customers_name ON $tableSalesInvoiceCustomers($colName COLLATE NOCASE)');
+    } catch (_) {}
+
+    try {
+      await prefs?.setInt(_schemaHealedPrefsKey, _databaseVersion);
     } catch (_) {}
 
     return _database!;
@@ -2369,6 +2402,41 @@ class LocalDatabaseHelper {
       await _safeAddColumn(db, tableSalesInvoiceCustomers, 'address', 'TEXT');
       await _safeAddColumn(db, tableDeviceLocations, 'ebsCounterNo', "TEXT DEFAULT '1'");
     }
+
+    if (oldVersion < 103) {
+      debugPrint('DB Upgrade: Normalizing lorry stock columns & adding indexed lookup paths (v103)');
+      try {
+        await db.execute('''
+          UPDATE $tableSalesInvoiceItemStockDetails
+          SET siteCode = UPPER(TRIM(COALESCE(siteCode, ''))),
+              warehouse = UPPER(TRIM(COALESCE(warehouse, ''))),
+              location = UPPER(TRIM(COALESCE(location, ''))),
+              stockStatus = UPPER(TRIM(COALESCE(NULLIF(TRIM(stockStatus), ''), 'A')))
+        ''');
+        await db.execute('''
+          CREATE INDEX IF NOT EXISTS idx_si_stock_loc_status
+          ON $tableSalesInvoiceItemStockDetails (location, stockStatus, itemCode)
+        ''');
+        await db.execute('''
+          CREATE INDEX IF NOT EXISTS idx_si_stock_wrh_status
+          ON $tableSalesInvoiceItemStockDetails (warehouse, stockStatus, itemCode)
+        ''');
+      } catch (e) {
+        debugPrint('Migration error v103 ($tableSalesInvoiceItemStockDetails): $e');
+      }
+    }
+
+    if (oldVersion < 104) {
+      debugPrint('DB Upgrade: Creating case-insensitive customer name index (v104)');
+      try {
+        await db.execute('''
+          CREATE INDEX IF NOT EXISTS idx_si_customers_name
+          ON $tableSalesInvoiceCustomers ($colName COLLATE NOCASE)
+        ''');
+      } catch (e) {
+        debugPrint('Migration error v104 ($tableSalesInvoiceCustomers index): $e');
+      }
+    }
   }
 
   Future _onCreate(Database db, int version) async {
@@ -2432,6 +2500,10 @@ class LocalDatabaseHelper {
         address TEXT,
         $columnIsSynced INTEGER NOT NULL DEFAULT 1
       )
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_si_customers_name
+      ON $tableSalesInvoiceCustomers ($colName COLLATE NOCASE)
     ''');
 
     await db.execute('''
@@ -3309,10 +3381,10 @@ class LocalDatabaseHelper {
     Database db = await instance.database;
 
     await db.transaction((txn) async {
-      // High-performance SQLite PRAGMAs for massive bulk sync ingestion
+      // Balanced SQLite PRAGMAs for bulk sync on 3 GB RAM tablets (8 MB cap avoids GC/zRAM spikes)
       await txn.execute('PRAGMA synchronous = NORMAL;');
       await txn.execute('PRAGMA temp_store = MEMORY;');
-      await txn.execute('PRAGMA cache_size = -64000;');
+      await txn.execute('PRAGMA cache_size = -8000;');
 
       // 0. FETCH DIRTY RECORDS to preserve local state
       // We must not overwrite isPrepared=1 if it hasn't been synced yet,
@@ -4337,7 +4409,7 @@ class LocalDatabaseHelper {
     await db.transaction((txn) async {
       await txn.delete(tableSalesInvoiceCustomers);
       
-      const chunkSize = 1000;
+      const chunkSize = 250;
       for (int i = 0; i < parsedData.length; i += chunkSize) {
         final batch = txn.batch();
         final end = (i + chunkSize < parsedData.length) ? i + chunkSize : parsedData.length;
@@ -4413,7 +4485,7 @@ class LocalDatabaseHelper {
       tableSalesInvoiceCustomers,
       where: finalWhere,
       whereArgs: whereArgs.isEmpty ? null : whereArgs,
-      orderBy: colName,
+      orderBy: '$colName COLLATE NOCASE',
       limit: limit,
       offset: offset,
     );
@@ -4462,7 +4534,7 @@ class LocalDatabaseHelper {
     final db = await instance.database;
     await db.transaction((txn) async {
       await txn.delete(tablePriceLists);
-      const chunkSize = 500;
+      const chunkSize = 250;
       for (int i = 0; i < priceLists.length; i += chunkSize) {
         final batch = txn.batch();
         final end = (i + chunkSize < priceLists.length) ? i + chunkSize : priceLists.length;
@@ -4875,7 +4947,7 @@ class LocalDatabaseHelper {
       }
 
       final nowIso = DateTime.now().toIso8601String();
-      const chunkSize = 500;
+      const chunkSize = 250;
       Batch batch = txn.batch();
       int batchCount = 0;
 
@@ -5283,7 +5355,7 @@ class LocalDatabaseHelper {
     if (documents.isEmpty) return;
     final db = await database;
 
-    const chunkSize = 500;
+    const chunkSize = 250;
     for (int i = 0; i < documents.length; i += chunkSize) {
       final end = (i + chunkSize < documents.length) ? i + chunkSize : documents.length;
       final chunk = documents.sublist(i, end);
@@ -5788,7 +5860,7 @@ class LocalDatabaseHelper {
 
     final cleanSite = (siteCode ?? '').trim().toUpperCase();
     if (cleanSite.isNotEmpty && cleanSite != 'ALL') {
-      conditions.add("(UPPER(TRIM(siteCode)) = ? OR TRIM(COALESCE(siteCode, '')) = '')");
+      conditions.add("(siteCode = ? OR siteCode = '')");
       args.add(cleanSite);
     }
 
@@ -5797,8 +5869,13 @@ class LocalDatabaseHelper {
     if (cleanLorry.isNotEmpty || cleanWrh.isNotEmpty) {
       final locA = cleanLorry.isNotEmpty ? cleanLorry : cleanWrh;
       final locB = cleanWrh.isNotEmpty ? cleanWrh : locA;
-      conditions.add('(UPPER(TRIM(location)) IN (?, ?) OR UPPER(TRIM(warehouse)) IN (?, ?))');
-      args.addAll([locA, locB, locA, locB]);
+      if (locA == locB) {
+        conditions.add('(location = ? OR warehouse = ?)');
+        args.addAll([locA, locA]);
+      } else {
+        conditions.add('(location IN (?, ?) OR warehouse IN (?, ?))');
+        args.addAll([locA, locB, locA, locB]);
+      }
     }
 
     final whereClause = conditions.isEmpty ? '' : 'WHERE ${conditions.join(' AND ')}';

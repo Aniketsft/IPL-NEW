@@ -239,7 +239,6 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
     _discountAmtController.dispose();
     _discountFocusNode.dispose();
     _discountAmtFocusNode.dispose();
-    PricingEngineService.clearCache();
     super.dispose();
   }
 
@@ -275,7 +274,15 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
 
     try {
       await _ensureMaxDiscountLoaded();
-      _cachedSiteCode ??= await SecureStorageService().getSiteCode();
+      if (_cachedSiteCode == null || _cachedSiteCode!.isEmpty) {
+        final authState = context.read<AuthBloc>().state;
+        final resolved = DeviceInfoService.instance.resolveEffectiveSiteCode(
+          authState is Authenticated ? authState.siteCode : null,
+        );
+        _cachedSiteCode = resolved.isNotEmpty
+            ? resolved
+            : await SecureStorageService().getSiteCode();
+      }
       final siteCode = _cachedSiteCode;
       final result = await _pricingEngine.resolvePrice(
         customerCode: customerCode,

@@ -182,16 +182,21 @@ class SalesInvoiceProductRepository {
   }) {
     final p = alias.isNotEmpty ? '$alias.' : '';
     if (scope.siteCode.isNotEmpty && scope.siteCode != 'ALL') {
-      conditions.add("(UPPER(TRIM(${p}siteCode)) = ? OR TRIM(COALESCE(${p}siteCode, '')) = '')");
+      conditions.add("(${p}siteCode = ? OR ${p}siteCode = '')");
       whereArgs.add(scope.siteCode);
     }
-    conditions.add('(UPPER(TRIM(${p}location)) IN (?, ?) OR UPPER(TRIM(${p}warehouse)) IN (?, ?))');
-    whereArgs.addAll([
-      scope.lorryCode,
-      scope.warehouseCode,
-      scope.lorryCode,
-      scope.warehouseCode,
-    ]);
+    if (scope.lorryCode == scope.warehouseCode) {
+      conditions.add('(${p}location = ? OR ${p}warehouse = ?)');
+      whereArgs.addAll([scope.lorryCode, scope.warehouseCode]);
+    } else {
+      conditions.add('(${p}location IN (?, ?) OR ${p}warehouse IN (?, ?))');
+      whereArgs.addAll([
+        scope.lorryCode,
+        scope.warehouseCode,
+        scope.lorryCode,
+        scope.warehouseCode,
+      ]);
+    }
   }
 
   void _appendStatusCondition(
@@ -203,16 +208,22 @@ class SalesInvoiceProductRepository {
     final cleanStatus = (stockStatus ?? 'ALL').trim().toUpperCase();
     if (cleanStatus.isEmpty || cleanStatus == 'ALL') return;
     final p = alias.isNotEmpty ? '$alias.' : '';
-    conditions.add("UPPER(TRIM(COALESCE(NULLIF(TRIM(${p}stockStatus), ''), 'A'))) LIKE ?");
-    whereArgs.add('$cleanStatus%');
+    if (cleanStatus.length == 1 && RegExp(r'^[A-Z]$').hasMatch(cleanStatus)) {
+      final nextChar = String.fromCharCode(cleanStatus.codeUnitAt(0) + 1);
+      conditions.add('(${p}stockStatus >= ? AND ${p}stockStatus < ?)');
+      whereArgs.addAll([cleanStatus, nextChar]);
+    } else {
+      conditions.add('${p}stockStatus LIKE ?');
+      whereArgs.add('$cleanStatus%');
+    }
   }
 
   static String _statusOrderSql({String alias = ''}) {
     final p = alias.isNotEmpty ? '$alias.' : '';
     return "CASE "
-        "WHEN UPPER(TRIM(COALESCE(NULLIF(TRIM(${p}stockStatus), ''), 'A'))) LIKE 'A%' THEN 0 "
-        "WHEN UPPER(TRIM(COALESCE(NULLIF(TRIM(${p}stockStatus), ''), 'A'))) LIKE 'Q%' THEN 1 "
-        "WHEN UPPER(TRIM(COALESCE(NULLIF(TRIM(${p}stockStatus), ''), 'A'))) LIKE 'R%' THEN 2 "
+        "WHEN ${p}stockStatus >= 'A' AND ${p}stockStatus < 'B' THEN 0 "
+        "WHEN ${p}stockStatus >= 'Q' AND ${p}stockStatus < 'R' THEN 1 "
+        "WHEN ${p}stockStatus >= 'R' AND ${p}stockStatus < 'S' THEN 2 "
         "ELSE 3 END";
   }
 
@@ -272,11 +283,11 @@ class SalesInvoiceProductRepository {
         MAX(S.cce0) AS cce0,
         MAX(S.barcode) AS barcode,
         MAX(COALESCE(NULLIF(S.salesUnit, ''), NULLIF(P.salesUnit, ''), 'UN')) AS salesUnit,
-        UPPER(TRIM(COALESCE(NULLIF(TRIM(S.stockStatus), ''), 'A'))) AS stockStatus
+        COALESCE(NULLIF(S.stockStatus, ''), 'A') AS stockStatus
       FROM ${LocalDatabaseHelper.tableSalesInvoiceItemStockDetails} S
       LEFT JOIN ${LocalDatabaseHelper.tableSalesInvoiceProducts} P ON S.itemCode = P.sku
       $whereClause
-      GROUP BY S.itemCode, S.itemName, UPPER(TRIM(COALESCE(NULLIF(TRIM(S.stockStatus), ''), 'A')))
+      GROUP BY S.itemCode, S.itemName, S.stockStatus
       $havingClause
       ORDER BY $statusOrder, S.itemName
       LIMIT ? OFFSET ?
@@ -287,6 +298,61 @@ class SalesInvoiceProductRepository {
 
     final result = await db.rawQuery(sql, whereArgs);
 
+    return result
+        .map(
+          (e) => SalesInvoiceProductModel(
+            sku: e['sku'] as String,
+            name: e['name'] as String,
+            stockQty: (e['stockQty'] as num?)?.toDouble() ?? 0.0,
+            warehouse: (e['warehouse'] as String?) ?? '',
+            salesUnit: ((e['salesUnit'] as String?)?.trim().isNotEmpty == true)
+                ? (e['salesUnit'] as String).trim()
+                : 'UN',
+            cce0: (e['cce0'] as String?) ?? '',
+            barcode: (e['barcode'] as String?) ?? '',
+            stockStatus: (e['stockStatus'] as String?) ?? 'A',
+          ),
+        )
+        .toList();
+  }
+
+  /// Loads the entire assigned lorry's aggregated SKU catalog in one indexed SQLite query
+  /// so UI search/filtering runs synchronously in memory (< 1 ms per keystroke).
+  Future<List<SalesInvoiceProductModel>> getAllLorryProducts({
+    String? siteCode,
+    AssignedLorryScope? scopeOverride,
+  }) async {
+    final scope = scopeOverride ?? await resolveAssignedLorryScope(siteCode: siteCode);
+    if (!scope.isAssigned) {
+      return [];
+    }
+
+    final db = await LocalDatabaseHelper.instance.database;
+
+    final List<String> conditions = [];
+    final List<dynamic> whereArgs = [];
+    _appendLorryAndSiteConditions(conditions, whereArgs, scope, alias: 'S');
+
+    final whereClause = 'WHERE ${conditions.join(" AND ")}';
+    final statusOrder = _statusOrderSql(alias: 'S');
+    final sql = '''
+      SELECT
+        S.itemCode AS sku,
+        S.itemName AS name,
+        SUM(S.totalQty) AS stockQty,
+        MAX(S.warehouse) AS warehouse,
+        MAX(S.cce0) AS cce0,
+        MAX(S.barcode) AS barcode,
+        MAX(COALESCE(NULLIF(S.salesUnit, ''), NULLIF(P.salesUnit, ''), 'UN')) AS salesUnit,
+        COALESCE(NULLIF(S.stockStatus, ''), 'A') AS stockStatus
+      FROM ${LocalDatabaseHelper.tableSalesInvoiceItemStockDetails} S
+      LEFT JOIN ${LocalDatabaseHelper.tableSalesInvoiceProducts} P ON S.itemCode = P.sku
+      $whereClause
+      GROUP BY S.itemCode, S.itemName, S.stockStatus
+      ORDER BY $statusOrder, S.itemName
+    ''';
+
+    final result = await db.rawQuery(sql, whereArgs);
     return result
         .map(
           (e) => SalesInvoiceProductModel(
@@ -334,11 +400,11 @@ class SalesInvoiceProductRepository {
         MAX(S.cce0) AS cce0,
         MAX(S.barcode) AS barcode,
         MAX(COALESCE(NULLIF(S.salesUnit, ''), NULLIF(P.salesUnit, ''), 'UN')) AS salesUnit,
-        UPPER(TRIM(COALESCE(NULLIF(TRIM(S.stockStatus), ''), 'A'))) AS stockStatus
+        COALESCE(NULLIF(S.stockStatus, ''), 'A') AS stockStatus
       FROM ${LocalDatabaseHelper.tableSalesInvoiceItemStockDetails} S
       LEFT JOIN ${LocalDatabaseHelper.tableSalesInvoiceProducts} P ON S.itemCode = P.sku
       $whereClause
-      GROUP BY S.itemCode, S.itemName, UPPER(TRIM(COALESCE(NULLIF(TRIM(S.stockStatus), ''), 'A')))
+      GROUP BY S.itemCode, S.itemName, S.stockStatus
       ORDER BY $statusOrder, SUM(S.totalQty) DESC
       LIMIT 1
     ''';
@@ -524,7 +590,7 @@ class SalesInvoiceProductRepository {
       await db.transaction((txn) async {
         await txn.delete(LocalDatabaseHelper.tableSalesInvoiceItemStockDetails);
         
-        const chunkSize = 1000;
+        const chunkSize = 250;
         for (int i = 0; i < parsedData.length; i += chunkSize) {
           final batch = txn.batch();
           final end = (i + chunkSize < parsedData.length) ? i + chunkSize : parsedData.length;
@@ -576,9 +642,9 @@ class SalesInvoiceProductRepository {
         L.sku, 
         COALESCE((SELECT itemName FROM ${LocalDatabaseHelper.tableSalesInvoiceItemStockDetails} WHERE itemCode = L.sku LIMIT 1), ''),
         L.lotNumber, 
-        L.warehouse, 
+        UPPER(TRIM(COALESCE(L.warehouse, ''))), 
         '', 
-        L.location, 
+        UPPER(TRIM(COALESCE(L.location, ''))), 
         '', 
         0.0, 
         '', 

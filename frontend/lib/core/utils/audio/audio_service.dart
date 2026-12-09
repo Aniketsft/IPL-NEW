@@ -2,43 +2,52 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 
 /// A singleton service to manage audio feedback for scanning and other interactions.
+/// Lazily allocates native AudioPlayer instances on first playback to save RAM at boot.
 class AudioService {
   static final AudioService _instance = AudioService._internal();
   static AudioService get instance => _instance;
 
-  final AudioPlayer _successPlayer = AudioPlayer();
-  final AudioPlayer _errorPlayer = AudioPlayer();
+  AudioPlayer? _successPlayer;
+  AudioPlayer? _errorPlayer;
+  Future<void>? _initFuture;
 
-  AudioService._internal() {
-    _successPlayer.setReleaseMode(ReleaseMode.stop);
-    _errorPlayer.setReleaseMode(ReleaseMode.stop);
-    _initialize();
+  AudioService._internal();
+
+  Future<void> _ensureInitialized() {
+    return _initFuture ??= _initialize();
   }
 
   Future<void> _initialize() async {
     try {
       debugPrint('AudioService: Pre-loading audio assets...');
-      await _successPlayer.setSource(AssetSource('audio/Scan Confirm.mp3'));
-      await _errorPlayer.setSource(AssetSource('audio/Scan Reject.mp3'));
-      
-      // Ensure volume is at maximum for critical feedback
-      await _successPlayer.setVolume(1.0);
-      await _errorPlayer.setVolume(1.0);
+      final success = AudioPlayer();
+      final error = AudioPlayer();
+      await success.setReleaseMode(ReleaseMode.stop);
+      await error.setReleaseMode(ReleaseMode.stop);
+      await success.setSource(AssetSource('audio/Scan Confirm.mp3'));
+      await error.setSource(AssetSource('audio/Scan Reject.mp3'));
+      await success.setVolume(1.0);
+      await error.setVolume(1.0);
+      _successPlayer = success;
+      _errorPlayer = error;
     } catch (e) {
       debugPrint('AudioService: Initialization error: $e');
+      _initFuture = null;
     }
   }
 
   /// Plays the success chime.
   Future<void> playSuccess() async {
     try {
+      await _ensureInitialized();
+      final player = _successPlayer;
+      if (player == null) return;
       debugPrint('AudioService: Playing success sound');
-      // Force stop and reset to start for near-zero latency re-triggering
-      if (_successPlayer.state == PlayerState.playing) {
-        await _successPlayer.stop();
+      if (player.state == PlayerState.playing) {
+        await player.stop();
       }
-      await _successPlayer.seek(Duration.zero);
-      await _successPlayer.resume();
+      await player.seek(Duration.zero);
+      await player.resume();
     } catch (e) {
       debugPrint('AudioService: Error playing success sound: $e');
     }
@@ -47,20 +56,25 @@ class AudioService {
   /// Plays the error/invalid chime.
   Future<void> playError() async {
     try {
+      await _ensureInitialized();
+      final player = _errorPlayer;
+      if (player == null) return;
       debugPrint('AudioService: Playing error sound');
-      // Force stop and reset to start for near-zero latency re-triggering
-      if (_errorPlayer.state == PlayerState.playing) {
-        await _errorPlayer.stop();
+      if (player.state == PlayerState.playing) {
+        await player.stop();
       }
-      await _errorPlayer.seek(Duration.zero);
-      await _errorPlayer.resume();
+      await player.seek(Duration.zero);
+      await player.resume();
     } catch (e) {
       debugPrint('AudioService: Error playing error sound: $e');
     }
   }
 
   void dispose() {
-    _successPlayer.dispose();
-    _errorPlayer.dispose();
+    _successPlayer?.dispose();
+    _errorPlayer?.dispose();
+    _successPlayer = null;
+    _errorPlayer = null;
+    _initFuture = null;
   }
 }

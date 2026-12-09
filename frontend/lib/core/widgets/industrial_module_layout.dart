@@ -35,103 +35,99 @@ class IndustrialModuleLayout extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    return BlocBuilder<SyncBloc, SyncState>(
-      builder: (context, syncState) {
-        return BlocBuilder<ManufacturingBloc, ManufacturingState>(
-          builder: (context, mfgState) {
-            final isSyncing = syncState is SyncInProgress ||
-                mfgState is ManufacturingSyncProgress;
+    final bool isSyncing = context.select<SyncBloc, bool>(
+          (b) => b.state is SyncInProgress,
+        ) ||
+        context.select<ManufacturingBloc, bool>(
+          (b) => b.state is ManufacturingSyncProgress,
+        );
 
-            final scaffold = Scaffold(
-              backgroundColor: theme.scaffoldBackgroundColor,
-              appBar: AppBar(
-                backgroundColor: theme.colorScheme.surface,
-                elevation: 0,
-                iconTheme: IconThemeData(
-                    color: isDark ? Colors.white70 : Colors.black87),
-                title: Text(
-                  title,
-                  style: TextStyle(
-                    color: theme.primaryColor,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 18,
-                  ),
-                ),
-                actions: [
-                  if (extraActions != null) ...extraActions!,
-                  if (showHome)
-                    IconButton(
-                      icon: Icon(Icons.home_rounded,
-                          color: theme.primaryColor, size: 24),
-                      tooltip: 'Back to Home',
-                      onPressed: isSyncing
-                          ? null
-                          : (onHomePressed ??
-                              () => Navigator.of(context)
-                                  .popUntil((route) => route.isFirst)),
-                    ),
-                  if (showPlantName || showLogout)
-                    Center(
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 16.0),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (showPlantName)
-                              Text(
-                                'Main Plant',
-                                style: TextStyle(
-                                  color: isDark
-                                      ? Colors.blueGrey
-                                      : Colors.grey[600],
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            if (showPlantName && showLogout)
-                              const SizedBox(width: 8),
-                            if (showLogout)
-                              InkWell(
-                                onTap: isSyncing
-                                    ? null
-                                    : () {
-                                        // Logout action could go here
-                                      },
-                                borderRadius: BorderRadius.circular(20),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(4.0),
-                                  child: Icon(
-                                    Icons.exit_to_app_rounded,
-                                    color: isDark
-                                        ? Colors.white60
-                                        : Colors.black54,
-                                    size: 22,
-                                  ),
-                                ),
-                              ),
-                          ],
+    final scaffold = Scaffold(
+      backgroundColor: theme.scaffoldBackgroundColor,
+      appBar: AppBar(
+        backgroundColor: theme.colorScheme.surface,
+        elevation: 0,
+        iconTheme: IconThemeData(
+            color: isDark ? Colors.white70 : Colors.black87),
+        title: Text(
+          title,
+          style: TextStyle(
+            color: theme.primaryColor,
+            fontWeight: FontWeight.bold,
+            fontSize: 18,
+          ),
+        ),
+        actions: [
+          if (extraActions != null) ...extraActions!,
+          if (showHome)
+            IconButton(
+              icon: Icon(Icons.home_rounded,
+                  color: theme.primaryColor, size: 24),
+              tooltip: 'Back to Home',
+              onPressed: isSyncing
+                  ? null
+                  : (onHomePressed ??
+                      () => Navigator.of(context)
+                          .popUntil((route) => route.isFirst)),
+            ),
+          if (showPlantName || showLogout)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.only(right: 16.0),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (showPlantName)
+                      Text(
+                        'Main Plant',
+                        style: TextStyle(
+                          color: isDark
+                              ? Colors.blueGrey
+                              : Colors.grey[600],
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
-                    ),
-                ],
+                    if (showPlantName && showLogout)
+                      const SizedBox(width: 8),
+                    if (showLogout)
+                      InkWell(
+                        onTap: isSyncing
+                            ? null
+                            : () {
+                                // Logout action could go here
+                              },
+                        borderRadius: BorderRadius.circular(20),
+                        child: Padding(
+                          padding: const EdgeInsets.all(4.0),
+                          child: Icon(
+                            Icons.exit_to_app_rounded,
+                            color: isDark
+                                ? Colors.white60
+                                : Colors.black54,
+                            size: 22,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-              body: body,
-              floatingActionButton: isSyncing ? null : floatingActionButton,
-              bottomNavigationBar: bottomNavigationBar,
-            );
+            ),
+        ],
+      ),
+      body: body,
+      floatingActionButton: isSyncing ? null : floatingActionButton,
+      bottomNavigationBar: bottomNavigationBar,
+    );
 
-            return PopScope(
-              canPop: !isSyncing,
-              child: Stack(
-                children: [
-                  scaffold,
-                  const SyncOverlay(),
-                ],
-              ),
-            );
-          },
-        );
-      },
+    return PopScope(
+      canPop: !isSyncing,
+      child: Stack(
+        children: [
+          scaffold,
+          const SyncOverlay(),
+        ],
+      ),
     );
   }
 }

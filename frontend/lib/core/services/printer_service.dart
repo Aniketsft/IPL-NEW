@@ -629,7 +629,7 @@ class PrinterService {
     String? qrBase64,
     String? fiscalIrn,
   }) {
-    if (_pdfThermalLineCache.length >= 32) {
+    if (_pdfThermalLineCache.length >= 6) {
       _pdfThermalLineCache.remove(_pdfThermalLineCache.keys.first);
     }
     _pdfThermalLineCache[_fingerprintPdf(pdfBytes)] = (

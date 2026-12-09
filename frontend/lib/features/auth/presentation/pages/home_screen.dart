@@ -77,13 +77,74 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _loadLastSync();
-    _loadUnsyncedSummary();
-    _loadDiscountLimit();
-    _loadSelectedSalesReps();
+    _loadInitialHomeData();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkAndPromptSalesRepSelection();
     });
+  }
+
+  Future<void> _loadInitialHomeData() async {
+    final results = await Future.wait<dynamic>([
+      _fetchLastSyncStr(),
+      LocalDatabaseHelper.instance.getUnsyncedSummary().catchError((_) => _unsyncedSummary),
+      LocalDatabaseHelper.instance.getMaxDiscountPercent().catchError((_) => _maxDiscountPercent),
+      LocalDatabaseHelper.instance
+          .getSelectedSalesReps(username: widget.username)
+          .catchError((_) => _selectedSalesReps),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      final syncStr = results[0] as String?;
+      if (syncStr != null) _lastSyncStr = syncStr;
+      _unsyncedSummary = results[1] as UnsyncedSummary;
+      _maxDiscountPercent = results[2] as double;
+      _selectedSalesReps = results[3] as List<Map<String, dynamic>>;
+    });
+  }
+
+  Future<void> _refreshHomeCounters() async {
+    final results = await Future.wait<dynamic>([
+      _fetchLastSyncStr(),
+      LocalDatabaseHelper.instance.getUnsyncedSummary().catchError((_) => _unsyncedSummary),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      final syncStr = results[0] as String?;
+      if (syncStr != null) _lastSyncStr = syncStr;
+      _unsyncedSummary = results[1] as UnsyncedSummary;
+    });
+  }
+
+  Future<String?> _fetchLastSyncStr() async {
+    try {
+      final history = await LocalDatabaseHelper.instance.getSyncHistory();
+      if (history.isNotEmpty) {
+        final last = history.firstWhere(
+          (h) =>
+              h[LocalDatabaseHelper.colSyncStatus] == 'Success' ||
+              h[LocalDatabaseHelper.colSyncStatus] == 'Partial',
+          orElse: () => history.first,
+        );
+        final timestampStr = last[LocalDatabaseHelper.colSyncTimestamp] as String?;
+        if (timestampStr != null && timestampStr.isNotEmpty) {
+          final timestamp = DateTime.tryParse(timestampStr);
+          if (timestamp != null) {
+            return DateFormat('yyyy-MM-dd HH:mm').format(timestamp.toLocal());
+          }
+        }
+      }
+      final prefs = await SharedPreferences.getInstance();
+      final prefTimestampStr = prefs.getString('last_sync_timestamp');
+      if (prefTimestampStr != null && prefTimestampStr.isNotEmpty) {
+        final prefTimestamp = DateTime.tryParse(prefTimestampStr);
+        if (prefTimestamp != null) {
+          return DateFormat('yyyy-MM-dd HH:mm').format(prefTimestamp.toLocal());
+        }
+      }
+    } catch (e) {
+      debugPrint("Home: Error loading last sync: $e");
+    }
+    return null;
   }
 
   @override
@@ -96,9 +157,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _loadLastSync();
-      _loadUnsyncedSummary();
-      if (mounted) setState(() {});
+      _refreshHomeCounters();
     }
   }
 
@@ -433,100 +492,101 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           });
         }
       },
-      child: BlocBuilder<SyncBloc, SyncState>(
-        builder: (context, syncState) {
-          return BlocBuilder<ManufacturingBloc, ManufacturingState>(
-            builder: (context, mfgState) {
-              return BlocBuilder<SalesInvoiceSyncBloc, SalesInvoiceSyncState>(
-                builder: (context, salesSyncState) {
-                  final isSyncing =
-                      syncState is SyncInProgress ||
-                      mfgState is ManufacturingSyncProgress ||
-                      salesSyncState is SalesInvoiceSyncInProgress;
+      child: Builder(
+        builder: (context) {
+          final isSyncBusy = context.select<SyncBloc, bool>(
+            (b) => b.state is SyncInProgress,
+          );
+          final isMfgBusy = context.select<ManufacturingBloc, bool>(
+            (b) => b.state is ManufacturingSyncProgress,
+          );
+          final isSalesSyncBusy = context.select<SalesInvoiceSyncBloc, bool>(
+            (b) => b.state is SalesInvoiceSyncInProgress,
+          );
+          final isSyncing = isSyncBusy || isMfgBusy || isSalesSyncBusy;
 
-                  return PopScope(
-                    canPop: false,
-                    onPopInvoked: (didPop) async {
-                      if (didPop) return;
-                      if (isSyncing) return; // Block exiting during sync
-                      final bool? shouldExit = await _showExitConfirmation(context);
-                      if (shouldExit == true) {
-                        SystemNavigator.pop();
-                      }
-                    },
-                    child: Scaffold(
-                          backgroundColor: theme.scaffoldBackgroundColor,
-                          appBar: AppBar(
-                            backgroundColor: theme.colorScheme.surface,
-                            elevation: 0,
-                            leading: Builder(
-                              builder: (context) => IconButton(
-                                icon: Icon(
-                                  Icons.menu,
-                                  color: isDark ? Colors.white70 : Colors.black87,
-                                ),
-                                onPressed: isSyncing
-                                    ? null
-                                    : () => Scaffold.of(context).openDrawer(),
-                              ),
-                            ),
-                            title: Text(
-                              'HIPO CLOUD',
-                              style: TextStyle(
-                                color: theme.primaryColor,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 1.2,
-                              ),
-                            ),
-                            actions: [
-                              IconButton(
-                                key: const Key('btn_export_to_x3'),
-                                tooltip: 'Export to X3',
-                                icon: _unsyncedSummary.salesCount > 0
-                                    ? Badge.count(
-                                        count: _unsyncedSummary.salesCount,
-                                        backgroundColor: const Color(0xFFF57C00),
-                                        textColor: Colors.white,
-                                        child: const Icon(
-                                          Icons.send_and_archive,
-                                          color: Color(0xFFF57C00),
-                                        ),
-                                      )
-                                    : Icon(
-                                        Icons.send_and_archive,
-                                        color: isDark ? Colors.white70 : Colors.black87,
-                                      ),
-                                onPressed: isSyncing
-                                    ? null
-                                    : () {
-                                        if (!DeviceInfoService.instance.isLicensed) {
-                                          _showUnlicensedDeviceModal(context, moduleName: 'Export to X3');
-                                          return;
-                                        }
-                                        _triggerExportToX3();
-                                      },
-                              ),
-                              IconButton(
-                                icon: Icon(
-                                  isDark
-                                      ? Icons.light_mode_rounded
-                                      : Icons.dark_mode_rounded,
-                                  color: isDark ? Colors.white70 : Colors.black87,
-                                ),
-                                onPressed: isSyncing
-                                    ? null
-                                    : () => context.read<ThemeCubit>().toggleTheme(),
-                              ),
-                              const SizedBox(width: 8),
-                            ],
-                          ),
-                          drawer: isSyncing ? null : _buildDrawer(context),
-                          body: _buildBody(context),
-                        ),
-                    );
-                },
-              );
+          return PopScope(
+            canPop: false,
+            onPopInvoked: (didPop) async {
+              if (didPop) return;
+              if (isSyncing) return; // Block exiting during sync
+              final bool? shouldExit = await _showExitConfirmation(context);
+              if (shouldExit == true) {
+                SystemNavigator.pop();
+              }
             },
+            child: Scaffold(
+              backgroundColor: theme.scaffoldBackgroundColor,
+              appBar: AppBar(
+                backgroundColor: theme.colorScheme.surface,
+                elevation: 0,
+                leading: Builder(
+                  builder: (context) => IconButton(
+                    icon: Icon(
+                      Icons.menu,
+                      color: isDark ? Colors.white70 : Colors.black87,
+                    ),
+                    onPressed: isSyncing
+                        ? null
+                        : () => Scaffold.of(context).openDrawer(),
+                  ),
+                ),
+                title: Text(
+                  'HIPO CLOUD',
+                  style: TextStyle(
+                    color: theme.primaryColor,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.2,
+                  ),
+                ),
+                actions: [
+                  IconButton(
+                    key: const Key('btn_export_to_x3'),
+                    tooltip: 'Export to X3',
+                    icon: _unsyncedSummary.salesCount > 0
+                        ? Badge.count(
+                            count: _unsyncedSummary.salesCount,
+                            backgroundColor: const Color(0xFFF57C00),
+                            textColor: Colors.white,
+                            child: const Icon(
+                              Icons.send_and_archive,
+                              color: Color(0xFFF57C00),
+                            ),
+                          )
+                        : Icon(
+                            Icons.send_and_archive,
+                            color: isDark ? Colors.white70 : Colors.black87,
+                          ),
+                    onPressed: isSyncing
+                        ? null
+                        : () {
+                            if (!DeviceInfoService.instance.isLicensed) {
+                              _showUnlicensedDeviceModal(
+                                context,
+                                moduleName: 'Export to X3',
+                              );
+                              return;
+                            }
+                            _triggerExportToX3();
+                          },
+                  ),
+                  IconButton(
+                    icon: Icon(
+                      isDark
+                          ? Icons.light_mode_rounded
+                          : Icons.dark_mode_rounded,
+                      color: isDark ? Colors.white70 : Colors.black87,
+                    ),
+                    onPressed: isSyncing
+                        ? null
+                        : () => context.read<ThemeCubit>().toggleTheme(),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ),
+              drawer: isSyncing ? null : _buildDrawer(context),
+              body: _buildBody(context, isSyncing: isSyncing),
+            ),
           );
         },
       ),
@@ -577,7 +637,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildBody(BuildContext context) {
+  Widget _buildBody(BuildContext context, {required bool isSyncing}) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
@@ -602,15 +662,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _hasAccess('admin') ||
         _hasAccess('*');
 
-    final bool hasPending = _unsyncedSummary.hasUnsynced;
-    final int pendingTotal = _unsyncedSummary.totalCount;
-
     final List<Widget> menuItems = [
       _buildMenuButton(
         context,
         'Data Sync',
         Icons.sync_rounded,
         null,
+        isSyncing: isSyncing,
         onTapOverride: _triggerSync,
         subtitle: 'Last: $_lastSyncStr',
       ),
@@ -619,7 +677,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           context,
           'Delivery',
           Icons.local_shipping_rounded,
-          DeliveryScreen(permissions: widget.permissions),
+          null,
+          isSyncing: isSyncing,
+          screenBuilder: () => DeliveryScreen(permissions: widget.permissions),
         ),
       if (hasSalesman)
         _buildMenuButton(
@@ -627,6 +687,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           'Sales',
           Icons.point_of_sale_rounded,
           null,
+          isSyncing: isSyncing,
           onTapOverride: () async {
             if (_selectedSalesReps.isEmpty) {
               await _checkAndPromptSalesRepSelection(force: true);
@@ -647,8 +708,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       const RouteSettings(name: '/sales_customer_selection'),
                 ),
               );
-              _loadUnsyncedSummary();
-              _loadLastSync();
+              _refreshHomeCounters();
             }
           },
         ),
@@ -657,7 +717,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           context,
           'Sales Reports',
           Icons.analytics_rounded,
-          SalesReportsScreen(permissions: widget.permissions),
+          null,
+          isSyncing: isSyncing,
+          screenBuilder: () => SalesReportsScreen(permissions: widget.permissions),
           subtitle: 'Sales & EOD PDF',
         ),
       if (hasOtp)
@@ -665,7 +727,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           context,
           'OTP Generation',
           Icons.pin_outlined,
-          const OtpGenerationScreen(),
+          null,
+          isSyncing: isSyncing,
+          screenBuilder: () => const OtpGenerationScreen(),
           subtitle: 'Supervisor Override PIN',
         ),
       if (hasDiscountLimit)
@@ -674,6 +738,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           'Discount Limit',
           Icons.tune_rounded,
           null,
+          isSyncing: isSyncing,
           subtitle: 'Max: ${_maxDiscountPercent % 1 == 0 ? _maxDiscountPercent.toInt() : _maxDiscountPercent.toStringAsFixed(2)}%',
           onTapOverride: () async {
             final updated = await DiscountLimitDialog.show(context);
@@ -687,7 +752,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           context,
           'Manufacturing',
           Icons.precision_manufacturing_rounded,
-          ManufacturingScreen(permissions: widget.permissions),
+          null,
+          isSyncing: isSyncing,
+          screenBuilder: () => ManufacturingScreen(permissions: widget.permissions),
         ),
 
       if (_hasAccess('inventory.by_identifier.read'))
@@ -695,14 +762,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           context,
           'QR Label',
           Icons.qr_code_scanner_rounded,
-          QrLabelScreen(permissions: widget.permissions),
+          null,
+          isSyncing: isSyncing,
+          screenBuilder: () => QrLabelScreen(permissions: widget.permissions),
         ),
       if (_hasAccess('settings.printer.read'))
         _buildMenuButton(
           context,
           'Printer Settings',
           Icons.print_rounded,
-          PrinterSettingsScreen(permissions: widget.permissions),
+          null,
+          isSyncing: isSyncing,
+          screenBuilder: () => PrinterSettingsScreen(permissions: widget.permissions),
         ),
     ];
 
@@ -1238,6 +1309,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     String title,
     IconData icon,
     Widget? screen, {
+    required bool isSyncing,
+    Widget Function()? screenBuilder,
     VoidCallback? onTapOverride,
     String? subtitle,
     int badgeCount = 0,
@@ -1249,12 +1322,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final isDark = theme.brightness == Brightness.dark;
     final bool isDeviceLicensed = DeviceInfoService.instance.isLicensed;
 
-    final syncState = context.watch<SyncBloc>().state;
-    final mfgState = context.watch<ManufacturingBloc>().state;
-    final salesSyncState = context.watch<SalesInvoiceSyncBloc>().state;
-    final isSyncing =
-        syncState is SyncInProgress || mfgState is ManufacturingSyncProgress || salesSyncState is SalesInvoiceSyncInProgress;
-
     final Color cardBg = !isDeviceLicensed
         ? (isDark ? const Color(0xFF1E1717) : const Color(0xFFFFF9F9))
         : (isWarning
@@ -1265,7 +1332,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ? Border.all(color: Colors.redAccent.withOpacity(0.35), width: 1.0)
         : (isWarning
             ? Border.all(color: Colors.amber.shade700, width: 1.5)
-            : (isDark ? Border.all(color: Colors.white10, width: 1) : null));
+            : Border.all(
+                color: isDark ? Colors.white10 : Colors.black.withOpacity(0.08),
+                width: 1,
+              ));
 
     return Material(
       color: Colors.transparent,
@@ -1274,20 +1344,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           color: cardBg,
           borderRadius: BorderRadius.circular(12),
           border: cardBorder,
-          boxShadow: [
-            if (!isDark && !isWarning)
-              BoxShadow(
-                color: Colors.black.withOpacity(0.06),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
-              ),
-            if (isWarning)
-              BoxShadow(
-                color: Colors.amber.withOpacity(isDark ? 0.2 : 0.15),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-          ],
         ),
         child: InkWell(
           onTap: isSyncing
@@ -1299,18 +1355,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   }
                   if (onTapOverride != null) {
                     onTapOverride();
-                  } else if (screen != null) {
+                  } else if (screenBuilder != null || screen != null) {
                     await Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => screen,
+                        builder: (_) => screenBuilder != null ? screenBuilder() : screen!,
                         settings: RouteSettings(
                           name: '/${title.toLowerCase().replaceAll(' ', '_')}',
                         ),
                       ),
                     );
-                    _loadUnsyncedSummary();
-                    _loadLastSync();
+                    _refreshHomeCounters();
                   }
                 },
           borderRadius: BorderRadius.circular(12),

@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../domain/repositories/i_sales_repository.dart';
 import '../../domain/models/stock_status.dart';
 import '../../domain/models/transaction_config.dart';
+import '../../domain/services/pricing_engine_service.dart';
 import 'sales_invoice_event.dart';
 import 'sales_invoice_state.dart';
 import 'sales_invoice_cart_cubit.dart';
@@ -100,7 +101,13 @@ class SalesInvoiceBloc extends Bloc<SalesInvoiceEvent, SalesInvoiceState> {
 
   void _onSetCustomer(SetCustomer event, Emitter<SalesInvoiceState> emit) {
     final currentState = state;
+    final nextCode = event.customer['code']?.toString();
     if (currentState is SalesInvoiceLoaded) {
+      final prevCustomer = currentState.customer;
+      final prevCode = prevCustomer != null ? prevCustomer['code']?.toString() : null;
+      if (prevCode != null && prevCode != nextCode) {
+        PricingEngineService.clearCache();
+      }
       emit(currentState.copyWith(customer: event.customer));
     } else {
       emit(SalesInvoiceLoaded(customer: event.customer));

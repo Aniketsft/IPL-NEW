@@ -1,16 +1,16 @@
-# Graph Report - enterprise_auth_system  (2026-11-27)
+# Graph Report - enterprise_auth_system  (2026-12-03)
 
 ## Corpus Check
-- 377 files · ~335,319 words
+- 377 files · ~336,658 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 11729 nodes · 18178 edges · 729 communities (505 shown, 224 thin omitted)
+- 11757 nodes · 18221 edges · 738 communities (523 shown, 215 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 155 edges (avg confidence: 0.8)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `ba6f0e96`
+- Built from commit: `f541adda`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -329,9 +329,12 @@
 - [[_COMMUNITY_UserCreateRequest|UserCreateRequest]]
 - [[_COMMUNITY_Community 312|Community 312]]
 - [[_COMMUNITY_Community 313|Community 313]]
+- [[_COMMUNITY_Community 314|Community 314]]
 - [[_COMMUNITY_Community 315|Community 315]]
+- [[_COMMUNITY_Community 316|Community 316]]
 - [[_COMMUNITY_Community 317|Community 317]]
 - [[_COMMUNITY_Community 318|Community 318]]
+- [[_COMMUNITY_Community 319|Community 319]]
 - [[_COMMUNITY_Community 320|Community 320]]
 - [[_COMMUNITY_Community 321|Community 321]]
 - [[_COMMUNITY_Community 322|Community 322]]
@@ -353,6 +356,7 @@
 - [[_COMMUNITY_customer.dart|customer.dart]]
 - [[_COMMUNITY_sales_rep.dart|sales_rep.dart]]
 - [[_COMMUNITY_entitiessite.dart|entities/site.dart]]
+- [[_COMMUNITY_Community 341|Community 341]]
 - [[_COMMUNITY_Community 342|Community 342]]
 - [[_COMMUNITY_Program|Program]]
 - [[_COMMUNITY_Program|Program]]
@@ -362,6 +366,7 @@
 - [[_COMMUNITY_Community 348|Community 348]]
 - [[_COMMUNITY_CogniLayerCogniLayerteststest_multi_cli.py|CogniLayer/CogniLayer/tests/test_multi_cli.py]]
 - [[_COMMUNITY_setTestDatabase|setTestDatabase]]
+- [[_COMMUNITY_Community 351|Community 351]]
 - [[_COMMUNITY_Community 352|Community 352]]
 - [[_COMMUNITY_Community 353|Community 353]]
 - [[_COMMUNITY_3. Implementation Steps|3. Implementation Steps]]
@@ -376,8 +381,13 @@
 - [[_COMMUNITY_Community 363|Community 363]]
 - [[_COMMUNITY_Community 364|Community 364]]
 - [[_COMMUNITY_Community 365|Community 365]]
+- [[_COMMUNITY_Community 366|Community 366]]
+- [[_COMMUNITY_Community 367|Community 367]]
 - [[_COMMUNITY_Flutterflutter_export_environment.sh|Flutter/flutter_export_environment.sh]]
 - [[_COMMUNITY_ephemeralflutter_export_environment.sh|ephemeral/flutter_export_environment.sh]]
+- [[_COMMUNITY_Community 370|Community 370]]
+- [[_COMMUNITY_Community 371|Community 371]]
+- [[_COMMUNITY_Community 376|Community 376]]
 - [[_COMMUNITY_Community 378|Community 378]]
 - [[_COMMUNITY_cognilayer|cognilayer]]
 - [[_COMMUNITY_Community 383|Community 383]]
@@ -443,7 +453,6 @@
 - [[_COMMUNITY_Community 462|Community 462]]
 - [[_COMMUNITY_CogniLayerCogniLayermcp-servertoolsdecision_log.py|CogniLayer/CogniLayer/mcp-server/tools/decision_log.py]]
 - [[_COMMUNITY_CogniLayerCogniLayermcp-servertoolslist_claims.py|CogniLayer/CogniLayer/mcp-server/tools/list_claims.py]]
-- [[_COMMUNITY_Community 466|Community 466]]
 - [[_COMMUNITY_LaunchImage.imagesetREADME|LaunchImage.imageset/README.md]]
 - [[_COMMUNITY_GEMINI|GEMINI.md]]
 - [[_COMMUNITY_CogniLayercodexcheckpoint|CogniLayer/codex/checkpoint.md]]
@@ -687,21 +696,21 @@
 10. `Result` - 56 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `FakeSecureStorageService` --implements--> `SecureStorageService`  [EXTRACTED]
+  frontend/test/features/auth/presentation/bloc/auth_bloc_timeout_test.dart → frontend/lib/core/secure_storage_service.dart
+- `_FakeSynchronizeSalesInvoiceUseCase` --implements--> `SynchronizeSalesInvoiceUseCase`  [EXTRACTED]
+  frontend/test/features/logistics/sync_lock_and_performance_test.dart → frontend/lib/features/logistics/domain/usecases/synchronize_sales_invoice_use_case.dart
 - `_calculateVatRate` --references--> `SalesInvoiceBloc`  [EXTRACTED]
   frontend/lib/features/logistics/presentation/pages/sales_invoice/add_item_detail_screen.dart → frontend/lib/features/logistics/presentation/bloc/sales_invoice_bloc.dart
 - `_computePreviewAllocations` --references--> `SalesInvoiceBloc`  [EXTRACTED]
   frontend/lib/features/logistics/presentation/pages/sales_invoice/add_item_detail_screen.dart → frontend/lib/features/logistics/presentation/bloc/sales_invoice_bloc.dart
 - `initState` --references--> `SalesInvoiceBloc`  [EXTRACTED]
   frontend/lib/features/logistics/presentation/pages/sales_invoice/add_item_detail_screen.dart → frontend/lib/features/logistics/presentation/bloc/sales_invoice_bloc.dart
-- `_resolvePrice` --references--> `SalesInvoiceBloc`  [EXTRACTED]
-  frontend/lib/features/logistics/presentation/pages/sales_invoice/add_item_detail_screen.dart → frontend/lib/features/logistics/presentation/bloc/sales_invoice_bloc.dart
-- `_resolvePriceNow` --references--> `SalesInvoiceBloc`  [EXTRACTED]
-  frontend/lib/features/logistics/presentation/pages/sales_invoice/add_item_detail_screen.dart → frontend/lib/features/logistics/presentation/bloc/sales_invoice_bloc.dart
 
 ## Import Cycles
 - None detected.
 
-## Communities (729 total, 224 thin omitted)
+## Communities (738 total, 215 thin omitted)
 
 ### Community 0 - "local_database_helper.dart"
 Cohesion: 0.01
@@ -713,7 +722,7 @@ Nodes (89): _applyFilter, assignedUserName, _availableLorries, build, _buildEmpt
 
 ### Community 4 - "production_tracking_screen.dart"
 Cohesion: 0.03
-Nodes (84): ../../../../core/utils/barcode_scanner/barcode_processor.dart, _fetchLocations, DeliveryRepository, _handleSave, _loadLookups, _addManualQty, _baseSessionScannedQty, _baseSessionScannedWeight (+76 more)
+Nodes (84): DeliveryRepository, _handleSave, _loadLookups, _addManualQty, _baseSessionScannedQty, _baseSessionScannedWeight, build, _buildActionFooter (+76 more)
 
 ### Community 5 - "eod_report_model.dart"
 Cohesion: 0.02
@@ -721,47 +730,47 @@ Nodes (81): amount, bankCode, bankName, cancelledReceipts, cashAmount, cashBalan
 
 ### Community 6 - "memory_write"
 Cohesion: 0.01
-Nodes (328): bulkUpdateItemStatus, clearDeliveryScans, clearSalesInvoiceItemStockDetails, clearSelectedSalesReps, clearTable, colCode, colCreatedAt, colCustomerCode (+320 more)
+Nodes (331): bulkUpdateItemStatus, clearDeliveryScans, clearSalesInvoiceItemStockDetails, clearSelectedSalesReps, clearTable, colCode, colCreatedAt, colCustomerCode (+323 more)
 
 ### Community 7 - "delivery_repository.dart"
 Cohesion: 0.03
-Nodes (69): ../../domain/entities/sync_progress.dart, ../../domain/repositories/ilogistics_repository.dart, addDeliveryScan, bulkUpdateItemStatus, clearDeliveryScans, closeOrder, completeProductionEod, customers (+61 more)
+Nodes (69): ../../domain/repositories/ilogistics_repository.dart, addDeliveryScan, bulkUpdateItemStatus, clearDeliveryScans, closeOrder, completeProductionEod, customers, decodeBarcode (+61 more)
 
 ### Community 8 - "SalesInvoiceBloc"
 Cohesion: 0.06
-Nodes (82): ../../domain/repositories/i_sales_repository.dart, NetworkService, didChangeDependencies, _onAddCartItem, _onClearCart, _onConvertToCreditNote, _onInitializeTransaction, _onPrepareReversalCreditNote (+74 more)
+Nodes (76): ../../domain/repositories/i_sales_repository.dart, NetworkService, didChangeDependencies, _onAddCartItem, _onClearCart, _onConvertToCreditNote, _onInitializeTransaction, _onPrepareReversalCreditNote (+68 more)
 
 ### Community 9 - "credit_note_model.dart"
 Cohesion: 0.03
 Nodes (71): amount, amountOnly, bankCode, bankName, cash, cashOnly, cce0, chequeDate (+63 more)
 
 ### Community 10 - "SageX3SoapService"
-Cohesion: 0.08
-Nodes (22): _buildDivider, _buildMetaRow, CashCollectionPdfService, generateCollectionReceiptPdf, generateSingleReceiptPdf, numberFormat, _buildFooter, _buildHeader (+14 more)
+Cohesion: 0.06
+Nodes (35): dart:typed_data, _buildDivider, _buildMetaRow, CashCollectionPdfService, generateCollectionReceiptPdf, generateSingleReceiptPdf, numberFormat, _buildFooter (+27 more)
 
 ### Community 11 - "user_management_screen.dart"
 Cohesion: 0.03
 Nodes (70): _accessBadge, _activeCategory, _allUsers, _applyMfgPreset, _applySalesPreset, _availableSites, build, _buildActionFooter (+62 more)
 
 ### Community 12 - "ScanProductionDbContext"
-Cohesion: 0.10
-Nodes (17): DateTime, AuditLog, DateTime, GlobalSetting, DateTime, OrderShipmentStatus, DateTime, OrderStatusHistory (+9 more)
+Cohesion: 0.04
+Nodes (45): DateTime, AuditLog, DateTime, Guid, DeviceLocation, DateTime, Guid, EodProcessAudit (+37 more)
 
 ### Community 13 - "t"
-Cohesion: 0.04
-Nodes (56): ../../data/models/user_management.dart, ../../data/repositories/user_management_repository.dart, ../../../../features/auth/presentation/bloc/auth_bloc.dart, ../../../../features/auth/presentation/bloc/auth_state.dart, _accessBadge, _allUsers, _availableSites, build (+48 more)
+Cohesion: 0.03
+Nodes (60): ../../data/models/user_management.dart, ../../data/repositories/user_management_repository.dart, ../../../../features/auth/presentation/bloc/auth_bloc.dart, ../../../../features/auth/presentation/bloc/auth_state.dart, _accessBadge, _allUsers, _availableSites, build (+52 more)
 
 ### Community 15 - "sales_invoice_pdf_service.dart"
-Cohesion: 0.07
-Nodes (27): amount_only_credit_note_screen.dart, _availableCredit, build, _buildActionTile, _buildCustomerHeroCard, _buildFinancialColumn, _buildHoldAlertBanner, _buildTransactionOptionCard (+19 more)
+Cohesion: 0.08
+Nodes (25): _availableCredit, build, _buildActionTile, _buildCustomerHeroCard, _buildFinancialColumn, _buildHoldAlertBanner, _buildTransactionOptionCard, createState (+17 more)
 
 ### Community 16 - "AuthBloc"
 Cohesion: 0.04
 Nodes (50): addressLines, amountRow, blank, bold, brn, build, center, centered (+42 more)
 
 ### Community 17 - "product_scan_floating_screen.dart"
-Cohesion: 0.09
-Nodes (41): AuthBloc, SalesInvoiceSyncBloc, customerCode, customerName, downloadOnly, ResetSalesInvoiceSyncRequested, SalesInvoiceSyncEvent, siteCode (+33 more)
+Cohesion: 0.08
+Nodes (48): ../../../auth/presentation/bloc/auth_event.dart, AuthBloc, SalesInvoiceSyncBloc, customerCode, customerName, downloadOnly, ResetSalesInvoiceSyncRequested, SalesInvoiceSyncEvent (+40 more)
 
 ### Community 18 - "auth_bloc.dart"
 Cohesion: 0.08
@@ -769,35 +778,35 @@ Nodes (26): _getProductionTracking, _onDashboardSearchChanged, _onLoadProduction
 
 ### Community 19 - "customer_selection_screen.dart"
 Cohesion: 0.06
-Nodes (39): Authenticated, AuthFailure, AuthInitial, AuthLoading, AuthState, AuthSuccess, message, permissions (+31 more)
+Nodes (37): Authenticated, AuthFailure, AuthInitial, AuthLoading, AuthState, AuthSuccess, message, permissions (+29 more)
 
 ### Community 20 - "EnterpriseAuth.Api.Infrastructure.Persistence.Migrations"
-Cohesion: 0.06
-Nodes (60): HardwareScannerMixin, _ProductScanFloatingScreenState, _ProductionTrackingScannerState, HardwareScannerMixin, ProductScanFloatingScreen, _ProductScanFloatingScreenState, ProductionTrackingScanner, _ProductionTrackingScannerState (+52 more)
+Cohesion: 0.07
+Nodes (59): HardwareScannerMixin, _ProductScanFloatingScreenState, _ProductionTrackingScannerState, HardwareScannerMixin, ProductScanFloatingScreen, _ProductScanFloatingScreenState, ProductionTrackingScanner, _ProductionTrackingScannerState (+51 more)
 
 ### Community 21 - "add_item_detail_screen.dart"
 Cohesion: 0.03
 Nodes (71): _basePrice, _basePriceController, _buildInputField, _buildLargeKeypad, _buildReadOnlyField, _buildReservedQtyByLotKey, _buildStepperButton, _cachedSiteCode (+63 more)
 
 ### Community 22 - "EnterpriseAuth.Api.Core.Application.DTOs"
-Cohesion: 0.09
-Nodes (15): BankDto, BomComponentDto, PriceListDto, ProductLiveStockDto, EnterpriseAuth.Api/Program.cs, EnterpriseAuth.Api.Controllers, EnterpriseAuth.Api.Core.Application.Interfaces, EnterpriseAuth.Api.Infrastructure.Security (+7 more)
+Cohesion: 0.07
+Nodes (20): BankDto, CreditNoteReasonDto, CustomerLiveCreditDto, PriceListDto, ProductLiveStockDto, SalesInvoiceItemStockDto, SalesInvoiceProductDto, BCryptPasswordHasher (+12 more)
 
 ### Community 23 - "EfSalesInvoiceRepository"
-Cohesion: 0.11
-Nodes (13): IX3SchemaProvider, BankDto, CreditNoteReasonDto, IEnumerable, PriceListDto, SalesRepLookupDto, T, Task (+5 more)
+Cohesion: 0.06
+Nodes (32): SalesInvoiceCustomerDto, IX3SchemaProvider, BankDto, CreditNoteReasonDto, CustomerLiveCreditDto, FacilityDto, IEnumerable, ILogger (+24 more)
 
 ### Community 24 - "end_of_day_screen.dart"
 Cohesion: 0.04
-Nodes (47): _actionButton, _amber, build, _buildProductCard, _buildProductList, _buildScanRow, conversion, createdAt (+39 more)
+Nodes (46): _actionButton, _amber, build, _buildProductCard, _buildProductList, _buildScanRow, conversion, createdAt (+38 more)
 
 ### Community 25 - "new_cuts_bulk_screen.dart"
 Cohesion: 0.04
-Nodes (50): _addProduct, build, _buildBottomBar, _buildDatePicker, _buildDatePickerIcon, _buildDefaultsBanner, _buildDropdownTile, _buildExistingSOPicker (+42 more)
+Nodes (49): _addProduct, build, _buildBottomBar, _buildDatePicker, _buildDatePickerIcon, _buildDefaultsBanner, _buildDropdownTile, _buildExistingSOPicker (+41 more)
 
 ### Community 26 - "SalesInvoiceSyncBloc"
 Cohesion: 0.05
-Nodes (36): ../../app_theme.dart, ../../../features/logistics/data/repositories/delivery_repository.dart, build, _buildOverlayStat, _buildPromptRow, _buildSummaryStat, _confirmDelete, createState (+28 more)
+Nodes (36): ../../../features/logistics/presentation/widgets/scan_item_card.dart, build, _buildOverlayStat, _buildPromptRow, _buildSummaryStat, _confirmDelete, createState, dispose (+28 more)
 
 ### Community 29 - "Architecture (for the curious)"
 Cohesion: 0.04
@@ -809,23 +818,23 @@ Nodes (27): barcodeType, customerCode, customerName, deliveryDate, description, 
 
 ### Community 32 - "transaction_history_screen.dart"
 Cohesion: 0.03
-Nodes (81): ../../../auth/presentation/bloc/auth_event.dart, ../../bloc/sales_invoice_bloc.dart, ../../bloc/sales_invoice_event.dart, ../bloc/sales_invoice_sync_bloc.dart, ../bloc/sales_invoice_sync_event.dart, ../bloc/sales_invoice_sync_state.dart, ../../../../core/utils/currency_formatter.dart, customer_hub_screen.dart (+73 more)
+Nodes (87): amount_only_credit_note_screen.dart, ../../bloc/sales_invoice_bloc.dart, ../../bloc/sales_invoice_event.dart, ../../bloc/sales_invoice_state.dart, ../bloc/sales_invoice_sync_bloc.dart, ../bloc/sales_invoice_sync_event.dart, ../bloc/sales_invoice_sync_state.dart, ../../../../core/utils/currency_formatter.dart (+79 more)
 
 ### Community 33 - "CogniLayer/CogniLayer/mcp-server/search/fts_search.py"
 Cohesion: 0.04
-Nodes (56): db, main, repository, TransactionHistoryRepository, _alreadyReversedQty, build, _confirmReversal, createState (+48 more)
+Nodes (47): build, _buildStatusBadge, lineNumber, onDelete, scan, ScanItemCard, barcode_scanner/scan_item_card.dart, build (+39 more)
 
 ### Community 34 - "payment_processing_screen.dart"
 Cohesion: 0.04
-Nodes (46): _addPayment, amount, _amountController, _availableBanks, _availableReasons, bankCode, _bankCodeController, bankName (+38 more)
+Nodes (47): _addPayment, amount, _amountController, _availableBanks, _availableReasons, bankCode, _bankCodeController, bankName (+39 more)
 
 ### Community 35 - "sales_invoice_cart_cubit.dart"
 Cohesion: 0.05
-Nodes (43): ../../../data/models/sales_invoice_product_model.dart, addItem, basePrice, clearCart, copyWith, customer, deliveryDate, discountAmount (+35 more)
+Nodes (44): Cubit, ../../../data/models/sales_invoice_product_model.dart, addItem, basePrice, clearCart, copyWith, customer, deliveryDate (+36 more)
 
 ### Community 36 - "t"
-Cohesion: 0.04
-Nodes (55): _detectedManufacturer, _detectedModel, dispose, _handleKeyEvent, init, _initKeyboardWedgeFallback, _initQunsuo, _initSunmi (+47 more)
+Cohesion: 0.07
+Nodes (28): _detectedManufacturer, _detectedModel, dispose, _handleKeyEvent, init, _initKeyboardWedgeFallback, _initQunsuo, _initSunmi (+20 more)
 
 ### Community 37 - "sales_invoice_sync_repository.dart"
 Cohesion: 0.05
@@ -845,23 +854,23 @@ Nodes (41): build, _buildActiveOtpHeroCard, _buildDurationChip, _buildHistoryIte
 
 ### Community 41 - "EfLogisticsRepository"
 Cohesion: 0.05
-Nodes (49): ../../../data/repositories/sales_invoice_product_repository.dart, ../../../data/repositories/transaction_history_repository.dart, ../../../domain/services/sales_report_pdf_service.dart, _buildBody, _buildPersistentFooter, _buildProductCard, onHardwareScan, build (+41 more)
+Nodes (50): ../../../data/repositories/sales_invoice_product_repository.dart, ../../../data/repositories/transaction_history_repository.dart, ../../../domain/services/sales_report_pdf_service.dart, _buildBody, _buildPersistentFooter, _buildProductCard, onHardwareScan, build (+42 more)
 
 ### Community 42 - "CogniLayer/CogniLayer/diagnose.py"
-Cohesion: 0.08
-Nodes (13): BomComponentDto, CustomerLookupDto, DateTime, ExcessDto, IEnumerable, ProductionTrackingDto, SalesOrderHeaderDto, SalesRepLookupDto (+5 more)
+Cohesion: 0.05
+Nodes (31): AllocateExcessDto, ApplicationDbContext, BarcodeMappingDto, BomComponentDto, CustomerLookupDto, CutBulkEntryDto, DateTime, EodSettings (+23 more)
 
 ### Community 43 - "CogniLayer/diagnose.py"
-Cohesion: 0.06
-Nodes (35): ../../bloc/sales_invoice_cart_cubit.dart, ../../bloc/sales_invoice_state.dart, ../../../data/models/sales_invoice_item_stock_model.dart, _allLots, build, _buildLotCard, createState, dispose (+27 more)
+Cohesion: 0.13
+Nodes (14): allReports, build, _cleanSoapMessage, _copyAllDiagnostics, failedReports, failureCount, onDismiss, onRetry (+6 more)
 
 ### Community 44 - "CogniLayer/mcp-server/search/fts_search.py"
 Cohesion: 0.16
 Nodes (12): AuthResponse, ForgotPasswordRequest, IPasswordHasher, IRoleRepository, ITokenService, IUserRepository, LoginRequest, RegisterRequest (+4 more)
 
 ### Community 45 - "SyncBloc"
-Cohesion: 0.08
-Nodes (38): close, _onStartSyncRequested, _onStartX3SoapExportRequested, _onSyncProgressUpdated, _progressSubscription, SyncBloc, _synchronizeLogisticsUseCase, message (+30 more)
+Cohesion: 0.12
+Nodes (30): SyncBloc, message, progress, props, ResetSyncRequested, siteCode, StartSyncRequested, StartX3SoapExportRequested (+22 more)
 
 ### Community 46 - "Result"
 Cohesion: 0.07
@@ -872,28 +881,28 @@ Cohesion: 0.05
 Nodes (36): allocateExcess, closeOrder, completeProductionEod, fetchSalesOrderHeaders, fetchSalesOrders, getCustomers, getExcessByDateAndItem, getExcessPoolSummaries (+28 more)
 
 ### Community 48 - "package:enterprise_auth_mobile/features/logistics/data/local/local_database_helper.dart"
-Cohesion: 0.04
-Nodes (65): _triggerSync, CustomerSyncResult, SyncBatchResult, SalesInvoiceSyncBloc, customerCode, customerName, ResetSalesInvoiceSyncRequested, SalesInvoiceSyncEvent (+57 more)
+Cohesion: 0.17
+Nodes (19): CustomerSyncResult, SyncBatchResult, SalesInvoiceSyncBloc, batchResult, customerCode, customerName, error, lastSyncTime (+11 more)
 
 ### Community 49 - "ILogisticsRepository"
 Cohesion: 0.05
-Nodes (27): BarcodeMappingDto, CustomerLookupDto, SalesOrderDetailDto, SalesRepLookupDto, AllocateExcessDto, BarcodeMappingDto, BomComponentDto, CustomerLookupDto (+19 more)
+Nodes (29): BarcodeMappingDto, BomComponentDto, CustomerLookupDto, SalesOrderDetailDto, SalesRepLookupDto, LabelAuditDto, AllocateExcessDto, BarcodeMappingDto (+21 more)
 
 ### Community 50 - "product_scan_detail_screen.dart"
-Cohesion: 0.06
-Nodes (35): _allInvoices, _autoAllocateFifo, _buildHistoryItem, _buildHistoryList, _buildInvoicesSummaryTile, _buildReceiptRow, _clearCustomerFilter, createState (+27 more)
+Cohesion: 0.05
+Nodes (36): _allInvoices, _autoAllocateFifo, build, _buildHistoryItem, _buildHistoryList, _buildInvoicesSummaryTile, _buildReceiptRow, _clearCustomerFilter (+28 more)
 
 ### Community 51 - "open_invoices_screen.dart"
-Cohesion: 0.05
-Nodes (48): config/api_config.dart, dio, false, isTokenExpired, NetworkService, onError, onRequest, onResponse (+40 more)
+Cohesion: 0.07
+Nodes (32): config/api_config.dart, dio, false, isTokenExpired, NetworkService, onError, onRequest, onResponse (+24 more)
 
 ### Community 54 - "CogniLayer/CogniLayer/tui/data.py"
 Cohesion: 0.07
-Nodes (28): package:enterprise_auth_mobile/features/settings/data/models/app_settings.dart, build, _buildLabel, _buildModuleCard, _buildSearchPicker, _buildTextField, createState, _customersList (+20 more)
+Nodes (27): build, _buildLabel, _buildModuleCard, _buildSearchPicker, _buildTextField, createState, _customersList, _filter (+19 more)
 
 ### Community 55 - "agent_context_brief"
-Cohesion: 0.08
-Nodes (26): FormState, build, _buildLoginForm, _buildLogo, _buildTextFormField, createState, dispose, _formKey (+18 more)
+Cohesion: 0.03
+Nodes (67): _applyLocalFilters, build, createState, _currentOffset, _customersList, _debounceTimer, dispose, _errorMessage (+59 more)
 
 ### Community 56 - "CogniLayer/tests/test_agent_orchestration.py"
 Cohesion: 0.05
@@ -904,24 +913,24 @@ Cohesion: 0.06
 Nodes (35): _buildEodCancelledTable, _buildEodCashInvoicesTable, _buildEodCountRow, _buildEodCreditInvoicesTable, _buildEodHeader, _buildEodInfoRow, _buildEodOpenCollectionsTable, _buildEodPaymentTable (+27 more)
 
 ### Community 58 - "home_screen.dart"
-Cohesion: 0.02
-Nodes (101): ThemeCubit, ThemeCubit, body, bottomNavigationBar, build, extraActions, floatingActionButton, IndustrialModuleLayout (+93 more)
+Cohesion: 0.03
+Nodes (68): ThemeCubit, build, _buildMenuButton, _buildRestrictedUI, _buildSalesRepBanner, _checkAndPromptSalesRepSelection, createState, dispose (+60 more)
 
 ### Community 59 - "view_sales_order_screen.dart"
-Cohesion: 0.03
-Nodes (69): _applyLocalFilters, build, createState, _currentOffset, _customersList, _debounceTimer, dispose, _errorMessage (+61 more)
+Cohesion: 0.04
+Nodes (49): createAmountOnlyCreditNote, createCashOnlyCreditNote, createPartialReversalCreditNote, createReversalCreditNote, createStandaloneCreditNote, DbProvider, package:enterprise_auth_mobile/core/services/device_info_service.dart, package:enterprise_auth_mobile/features/logistics/domain/models/stock_status.dart (+41 more)
 
 ### Community 60 - "ILogisticsService"
 Cohesion: 0.07
 Nodes (27): Result, LocationLookupDto, DateTime, ProductionTrackingDto, AllocateExcessDto, BarcodeMappingDto, BulkStatusUpdateDto, CustomerLookupDto (+19 more)
 
 ### Community 61 - "CogniLayer/CogniLayer/install.py"
-Cohesion: 0.08
-Nodes (25): Azure.Identity, Microsoft.Data.SqlClient.SNI.runtime, Microsoft.IdentityModel.Protocols.OpenIdConnect, Microsoft.SqlServer.Server, System.Configuration.ConfigurationManager, System.Runtime.Caching, assemblyVersion, fileVersion (+17 more)
+Cohesion: 0.17
+Nodes (12): Azure.Identity, Microsoft.Data.SqlClient.SNI.runtime, Microsoft.IdentityModel.Protocols.OpenIdConnect, Microsoft.SqlServer.Server, System.Runtime.Caching, assemblyVersion, fileVersion, dependencies (+4 more)
 
 ### Community 62 - "CogniLayer/install.py"
-Cohesion: 0.06
-Nodes (33): invoice_item_reversal_screen.dart, _availableCustomerProducts, createState, currencyFormat, dispose, _endDate, _hasActiveFilters, initialCustomerCode (+25 more)
+Cohesion: 0.03
+Nodes (60): db, main, repository, async, cancelInvoice, _dbHelper, getCustomersWithTransactions, getEodReportData (+52 more)
 
 ### Community 63 - "sales_report_pdf_service.dart"
 Cohesion: 0.06
@@ -933,23 +942,23 @@ Nodes (21): ApplicationDbContext, Authorize, Guid, HttpDelete, HttpGet, HttpPost
 
 ### Community 65 - "manufacturing_bloc.dart"
 Cohesion: 0.07
-Nodes (27): Set, _allReps, build, canDismiss, _clearAll, _confirmSelection, createState, dispose (+19 more)
+Nodes (27): ../../data/models/sales_rep_model.dart, _allReps, build, canDismiss, _clearAll, _confirmSelection, createState, dispose (+19 more)
 
 ### Community 66 - "order_summary_screen.dart"
 Cohesion: 0.07
-Nodes (27): build, _buildLabel, _buildModuleCard, _buildSearchPicker, _buildTextField, createState, _customersList, _filter (+19 more)
+Nodes (28): build, _buildLabel, _buildModuleCard, _buildSearchPicker, _buildTextField, createState, _customersList, _filter (+20 more)
 
 ### Community 67 - "main.dart"
-Cohesion: 0.09
-Nodes (21): build, createState, _filter, _filteredItems, initState, items, _searchController, SearchPickerSheet (+13 more)
+Cohesion: 0.06
+Nodes (34): ../../bloc/sales_invoice_cart_cubit.dart, ../../../data/models/sales_invoice_item_stock_model.dart, ../../../domain/models/stock_status.dart, _allLots, build, _buildLotCard, createState, dispose (+26 more)
 
 ### Community 68 - "auth_bloc_timeout_test.dart"
-Cohesion: 0.06
-Nodes (30): _availableCustomerProducts, createState, currencyFormat, dispose, _endDate, _hasActiveFilters, initialCustomerCode, initialCustomerName (+22 more)
+Cohesion: 0.04
+Nodes (47): _availableCustomerProducts, createState, currencyFormat, dispose, _endDate, _hasActiveFilters, initialCustomerCode, initialCustomerName (+39 more)
 
 ### Community 69 - "CogniLayer/CogniLayer/hooks/on_session_start.py"
 Cohesion: 0.07
-Nodes (18): AllocateExcessDto, ApplicationDbContext, BarcodeMappingDto, CutBulkEntryDto, EodSettings, IHttpContextAccessor, IStagingService, IX3SchemaProvider (+10 more)
+Nodes (31): Fake, _FakeAuthBloc, _FakeNetworkService, NetworkService, _FakeNetworkService, _loadItemStocks, _loadSpecificLotStock, _loadLots (+23 more)
 
 ### Community 71 - "hardware_scanner_service.dart"
 Cohesion: 0.04
@@ -961,19 +970,19 @@ Nodes (33): build, _buildCompactInfo, _buildFooter, _buildHeaderInfo, _buildProd
 
 ### Community 73 - "DevicesController"
 Cohesion: 0.09
-Nodes (33): ActionResult, AllowAnonymous, DeviceLocation, HttpDelete, HttpGet, HttpPost, HttpPut, IActionResult (+25 more)
+Nodes (37): ActionResult, AllowAnonymous, DeviceLocation, HttpDelete, HttpGet, HttpPost, HttpPut, IActionResult (+29 more)
 
 ### Community 74 - "SyncPackageDto"
-Cohesion: 0.10
-Nodes (21): ActionResult, DeviceSyncLogDto, Dictionary, HttpGet, HttpPost, HttpPut, IActionResult, IEnumerable (+13 more)
+Cohesion: 0.06
+Nodes (39): ActionResult, DeviceSyncLogDto, Dictionary, HttpGet, HttpPost, HttpPut, IActionResult, IEnumerable (+31 more)
 
 ### Community 75 - "ensure_vec"
 Cohesion: 0.08
-Nodes (18): CustomerLiveCreditDto, FacilityDto, ILogger, IMemoryCache, IX3SchemaProvider, OpenInvoiceDto, ProductLiveStockDto, SalesInvoiceCustomerDto (+10 more)
+Nodes (26): db, dio, FakeNetworkService, lastRequestOptions, main, onUnauthorized, repository, Dio (+18 more)
 
 ### Community 76 - "open_test_db"
-Cohesion: 0.09
-Nodes (26): ApplicationDbContext, Authorize, Guid, HttpDelete, HttpGet, HttpPost, HttpPut, IActionResult (+18 more)
+Cohesion: 0.11
+Nodes (21): ApplicationDbContext, Authorize, Guid, HttpDelete, HttpGet, HttpPost, HttpPut, IActionResult (+13 more)
 
 ### Community 77 - "index_project"
 Cohesion: 0.08
@@ -1000,12 +1009,12 @@ Cohesion: 0.12
 Nodes (16): company.dart, AppSettings, availableCompanies, availableSites, copyWith, dailyLotNumber, decimalOptions, excessDefaultCustomer (+8 more)
 
 ### Community 83 - "SalesInvoiceController"
-Cohesion: 0.22
-Nodes (7): EffectiveSiteCode, Error, ILogger, SalesInvoiceController, DateTime, ISnapshotService, SnapshotFileResult
+Cohesion: 0.06
+Nodes (59): AppRouter?, AuthRepository, main, SecureStorageService, _appRouter, createState, main, GetCustomersUseCase (+51 more)
 
 ### Community 84 - "CogniLayer/hooks/on_session_start.py"
-Cohesion: 0.05
-Nodes (37): package:enterprise_auth_mobile/core/utils/currency_formatter.dart, _amountController, build, createState, _creditNoteService, currencyFormat, _customerInvoices, dispose (+29 more)
+Cohesion: 0.07
+Nodes (27): _amountController, AmountOnlyCreditNoteScreen, build, CashOnlyCreditNoteScreen, createState, _creditNoteService, currencyFormat, _customerInvoices (+19 more)
 
 ### Community 85 - "invoice_preview_screen.dart"
 Cohesion: 0.02
@@ -1013,7 +1022,7 @@ Nodes (98): ../../../logistics/data/repositories/sales_invoice_product_repositor
 
 ### Community 86 - "invoice_item_reversal_screen.dart"
 Cohesion: 0.03
-Nodes (85): _fetchAppSettings, _fetchLocations, DeliveryRepository, _handleSave, _loadLookups, _addManualQty, _baseSessionScannedQty, _baseSessionScannedWeight (+77 more)
+Nodes (86): _fetchAppSettings, _fetchLocations, _fetchSites, ../../../../core/utils/barcode_scanner/barcode_processor.dart, DeliveryRepository, _handleSave, _loadLookups, _addManualQty (+78 more)
 
 ### Community 87 - "customer_hub_screen.dart"
 Cohesion: 0.04
@@ -1021,15 +1030,15 @@ Nodes (49): _addPayment, amount, _amountController, _availableBanks, _availableR
 
 ### Community 88 - "index_project"
 Cohesion: 0.04
-Nodes (50): allocateAcrossLoadedLots, allocatedQty, allocateFocAcrossLorryLots, allocateQuantityAcrossLorryLots, _appendLorryAndSiteConditions, _appendStatusCondition, _applyUnsyncedLedgerToStock, assignedLorry (+42 more)
+Nodes (51): allocateAcrossLoadedLots, allocatedQty, allocateFocAcrossLorryLots, allocateQuantityAcrossLorryLots, _appendLorryAndSiteConditions, _appendStatusCondition, _applyUnsyncedLedgerToStock, assignedLorry (+43 more)
 
 ### Community 89 - "memory_search"
-Cohesion: 0.06
-Nodes (33): CreditNoteModel?, build, _buildCreditNoteResolvedLines, createState, creditNoteModel, creditNoteReason, customer, discountAmount (+25 more)
+Cohesion: 0.04
+Nodes (46): ../../../../../core/services/printer_service.dart, CreditNoteModel?, build, pdfBytes, PdfPreviewScreen, title, package:printing/printing.dart, build (+38 more)
 
 ### Community 91 - "sales_rep_selection_dialog.dart"
-Cohesion: 0.13
-Nodes (14): createAmountOnlyCreditNote, createStandaloneCreditNote, getCustomers, getDistinctWarehouses, getLotsForProduct, getProducts, getSalesOrderDetails, getSalesOrders (+6 more)
+Cohesion: 0.07
+Nodes (29): _availableCredit, build, _buildActionTile, _buildCustomerHeroCard, _buildFinancialColumn, _buildHoldAlertBanner, _buildOperationsGrid, _buildTransactionOptionCard (+21 more)
 
 ### Community 92 - "transaction_config.dart"
 Cohesion: 0.07
@@ -1040,8 +1049,8 @@ Cohesion: 0.18
 Nodes (13): ClaimsPrincipal, Fact, IEnumerable, ISalesInvoiceRepository, ISnapshotService, IX3SchemaProvider, Mock, SalesInvoiceController (+5 more)
 
 ### Community 94 - "filter_input_widgets.dart"
-Cohesion: 0.03
-Nodes (83): ../../data/models/open_invoice_model.dart, build, controller, FilterDateInput, FilterDatePicker, FilterDropdown, FilterPickerTile, FilterSearchInput (+75 more)
+Cohesion: 0.05
+Nodes (47): build, controller, FilterDateInput, FilterDatePicker, FilterDropdown, FilterPickerTile, FilterSearchInput, FilterSegmentedToggle (+39 more)
 
 ### Community 95 - "sales_order.dart"
 Cohesion: 0.07
@@ -1052,8 +1061,8 @@ Cohesion: 0.02
 Nodes (99): amount, bankCode, bankName, cancelledReceipts, cashAmount, cashBalance, cashGrossSales, cashInHandBefore (+91 more)
 
 ### Community 97 - "settings_modules_screen.dart"
-Cohesion: 0.10
-Nodes (33): _applyFilters, build, _buildPoolBadge, _buildProductCard, _buildStat, createState, dispose, _groupByProduct (+25 more)
+Cohesion: 0.09
+Nodes (35): _applyFilters, build, initState, ManufacturingBloc, DashboardSearchChanged, date, isPrepared, itemCode (+27 more)
 
 ### Community 98 - "CogniLayer/CogniLayer/hooks/on_session_end.py"
 Cohesion: 0.08
@@ -1068,44 +1077,44 @@ Cohesion: 0.06
 Nodes (32): ../../data/repositories/delivery_repository.dart, ../entities/sales_order.dart, execute, GetSalesOrderHeadersUseCase, _repository, _buildPreviewCard, LabelPrintingHandler, _logAudit (+24 more)
 
 ### Community 103 - "auth_repository.dart"
-Cohesion: 0.05
-Nodes (52): ../bloc/sync_bloc.dart, ../bloc/sync_event.dart, ../bloc/sync_state.dart, class, build, _buildFilters, _buildProductCard, _buildStat (+44 more)
+Cohesion: 0.07
+Nodes (32): build, _buildFilters, _buildProductCard, _buildStat, createState, initState, _lastSync, permissions (+24 more)
 
 ### Community 104 - "user_management.dart"
 Cohesion: 0.05
-Nodes (37): build, _buildOverlayStat, _buildPromptRow, _buildSummaryStat, _confirmDelete, createState, dispose, _fetchSites (+29 more)
+Nodes (37): ../../app_theme.dart, build, _buildOverlayStat, _buildPromptRow, _buildSummaryStat, _confirmDelete, createState, dispose (+29 more)
 
 ### Community 105 - "package:flutter/material.dart"
 Cohesion: 0.09
-Nodes (21): AppTheme, _buildTheme, darkBackground, darkSurface, darkTheme, lightBackground, lightSurface, lightTheme (+13 more)
+Nodes (23): AppTheme, _buildTheme, darkBackground, darkSurface, darkTheme, _FastFadePageTransitionsBuilder, lightBackground, lightSurface (+15 more)
 
 ### Community 106 - "device_info_service.dart"
 Cohesion: 0.07
 Nodes (28): deleteAll, getSchema, getSiteCode, getToken, getUsername, saveSchema, saveSiteCode, saveToken (+20 more)
 
 ### Community 107 - "printer_service.dart"
-Cohesion: 0.05
-Nodes (67): AuthBloc, _authRepository, _authTimer, _cancelAllTimers, close, _forgotPasswordUseCase, _inactivityTimer, _lastActivityTime (+59 more)
+Cohesion: 0.06
+Nodes (52): AuthBloc, _authRepository, _authTimer, _cachedToken, _cachedTokenExpSeconds, _cacheToken, _cancelAllTimers, close (+44 more)
 
 ### Community 108 - "delivery_screen.dart"
 Cohesion: 0.07
-Nodes (26): add_item_detail_screen.dart, ../../../../../core/navigation/app_routes.dart, ../../../../../core/utils/barcode_scanner/offline_barcode_processor.dart, _buildCalcRow, _buildCalculationCard, _buildDeliveryDateCard, _checkedDocId, _checkReversalStatus (+18 more)
+Nodes (27): FlutterDataWedge?, _detectedManufacturer, _detectedModel, dispose, _handleKeyEvent, init, _initKeyboardWedgeFallback, _initQunsuo (+19 more)
 
 ### Community 109 - "CogniLayer/tests/test_secrets_filter.py"
 Cohesion: 0.02
 Nodes (83): amount, amountOnly, bankCode, bankName, cash, cashOnly, cce0, chequeDate (+75 more)
 
 ### Community 110 - "open_invoice_card.dart"
-Cohesion: 0.13
-Nodes (11): EndOfDayResult, result, Staging, StagingEod, StagingSalesInvoicePayment, X3ImportResult, company, defaultBank (+3 more)
+Cohesion: 0.15
+Nodes (12): EndOfDayResult, result, Staging, StagingEod, StagingSalesInvoicePayment, Task, X3ImportResult, company (+4 more)
 
 ### Community 111 - "my_application.cc"
-Cohesion: 0.05
-Nodes (43): AggregationMode, build, _buildActionBar, _buildEmptyState, _buildItemTile, _buildModeButton, _buildScannedList, _buildStatCard (+35 more)
+Cohesion: 0.09
+Nodes (21): AggregationMode, build, _buildActionBar, _buildEmptyState, _buildItemTile, _buildModeButton, _buildScannedList, _buildStatCard (+13 more)
 
 ### Community 112 - "package:intl/intl.dart"
 Cohesion: 0.06
-Nodes (30): createTestJwt, deleteAll, expTimestamp, forgotPassword, getSchema, getSiteCode, getToken, getUsername (+22 more)
+Nodes (38): createTestJwt, deleteAll, expTimestamp, FakeSecureStorageService, forgotPassword, getSchema, getSiteCode, getToken (+30 more)
 
 ### Community 113 - "Implementation Plan: "Open Invoice" Module (INV & CN)"
 Cohesion: 0.08
@@ -1113,35 +1122,35 @@ Nodes (25): 1. Executive Summary & Core Mandate, 2. Sage X3 Data Dictionary Mapp
 
 ### Community 114 - "manufacturing_state.dart"
 Cohesion: 0.05
-Nodes (41): _allInvoices, _autoAllocateFifo, _buildHistoryItem, _buildHistoryList, _buildInvoicesSummaryTile, _buildReceiptRow, _clearCustomerFilter, createState (+33 more)
+Nodes (39): _allInvoices, _autoAllocateFifo, _buildHistoryItem, _buildHistoryList, _buildInvoicesSummaryTile, _buildReceiptRow, _clearCustomerFilter, createState (+31 more)
 
 ### Community 115 - "user_management_repository.dart"
 Cohesion: 0.09
-Nodes (26): NetworkService, _loadItemStocks, _loadSpecificLotStock, onHardwareScan, didChangeDependencies, _handleStockPreview, initState, _completeEndOfDay (+18 more)
+Nodes (21): build, createState, _filter, _filteredItems, initState, items, _searchController, SearchPickerSheet (+13 more)
 
 ### Community 116 - "qr_label_screen.dart"
 Cohesion: 0.07
-Nodes (27): ../../data/models/sales_rep_model.dart, _allReps, build, canDismiss, _clearAll, _confirmSelection, createState, dispose (+19 more)
+Nodes (27): _allReps, build, canDismiss, _clearAll, _confirmSelection, createState, dispose, _errorMessage (+19 more)
 
 ### Community 117 - "EfSyncRepository"
-Cohesion: 0.09
-Nodes (25): ApplicationDbContext, DeviceSyncLogDto, Dictionary, IEnumerable, ILogisticsRepository, IMemoryCache, IStagingService, IX3SchemaProvider (+17 more)
+Cohesion: 0.08
+Nodes (28): DateTime, DeviceSyncLogDto, ApplicationDbContext, DeviceSyncLogDto, Dictionary, IEnumerable, ILogisticsRepository, IMemoryCache (+20 more)
 
 ### Community 118 - "app_router.dart"
-Cohesion: 0.10
-Nodes (28): ChangeNotifier, AppRouter, authBloc, dispose, GoRouterRefreshStream, rootNavigatorKey, router, _subscription (+20 more)
+Cohesion: 0.07
+Nodes (36): AuthState get, ChangeNotifier, AppRouter, authBloc, dispose, GoRouterRefreshStream, rootNavigatorKey, router (+28 more)
 
 ### Community 119 - "TypeScriptParser"
 Cohesion: 0.17
-Nodes (11): ../../../features/logistics/data/local/local_database_helper.dart, barcode, description, itemCode, lotNumber, OfflineBarcodeProcessor, processBarcode, ScanResult (+3 more)
+Nodes (11): barcode_processor.dart, barcode, description, itemCode, lotNumber, OfflineBarcodeProcessor, processBarcode, ScanResult (+3 more)
 
 ### Community 120 - "transaction_history_repository.dart"
 Cohesion: 0.03
-Nodes (69): ../models/location_lookup_dto.dart, ../models/lookup_dto.dart, ../models/product_master_dto.dart, package:enterprise_auth_mobile/features/settings/data/models/company.dart, package:enterprise_auth_mobile/features/settings/data/models/site.dart, addDeliveryScan, bulkUpdateItemStatus, clearDeliveryScans (+61 more)
+Nodes (69): ../../domain/entities/sync_progress.dart, ../models/location_lookup_dto.dart, ../models/lot_dto.dart, ../models/sales_order_dto.dart, package:enterprise_auth_mobile/features/settings/data/models/site.dart, addDeliveryScan, bulkUpdateItemStatus, clearDeliveryScans (+61 more)
 
 ### Community 121 - "CogniLayer/CogniLayer/tests/test_code_isolation.py"
 Cohesion: 0.06
-Nodes (31): CreditNoteModel, build, createState, creditNoteModel, creditNoteReason, customer, discountAmount, grandTotal (+23 more)
+Nodes (34): CreditNoteModel, build, createState, creditNoteModel, creditNoteReason, customer, discountAmount, grandTotal (+26 more)
 
 ### Community 122 - "network_service.dart"
 Cohesion: 0.14
@@ -1153,35 +1162,35 @@ Nodes (11): generateCrateLabel, generateEodLabel, generateItemLabel, generatePal
 
 ### Community 124 - "pricing_engine_service.dart"
 Cohesion: 0.06
-Nodes (37): Color, build, _buildPoolBadge, _buildSoCard, createState, _currentItems, description, initState (+29 more)
+Nodes (38): _applyPreparationUpdate, build, _buildPoolBadge, _buildSoCard, createState, _currentItems, description, initState (+30 more)
 
 ### Community 125 - "EnterpriseAuth.Api.csproj"
 Cohesion: 0.16
 Nodes (18): net8.0, net8.0, Microsoft.NET.Sdk, BCrypt.Net-Next (4.0.3), coverlet.collector (6.0.0), Dapper (2.1.66), Microsoft.AspNetCore.Authentication.JwtBearer (8.0.0), Microsoft.EntityFrameworkCore (8.0.0) (+10 more)
 
 ### Community 126 - "order_state.dart"
-Cohesion: 0.10
-Nodes (26): ../../domain/entities/site.dart, OrderBloc, customerCode, date, LoadFiltersRequested, LoadSalesOrderItemsRequested, OrderEvent, props (+18 more)
+Cohesion: 0.09
+Nodes (28): Bloc, ../../domain/entities/customer.dart, OrderBloc, customerCode, date, LoadFiltersRequested, LoadSalesOrderItemsRequested, OrderEvent (+20 more)
 
 ### Community 127 - "app_routes.dart"
 Cohesion: 0.07
 Nodes (26): _assignedLocation, _assignedSite, _assignedWarehouse, deviceId, deviceInfo, DeviceInfoService, _deviceName, _deviceUuid (+18 more)
 
 ### Community 129 - "sales_repository.dart"
-Cohesion: 0.04
-Nodes (51): ../../domain/services/credit_note_service.dart, createAmountOnlyCreditNote, createStandaloneCreditNote, _creditNoteService, getCustomers, getDistinctWarehouses, getLotsForProduct, getProducts (+43 more)
+Cohesion: 0.05
+Nodes (39): ../../domain/services/credit_note_service.dart, createAmountOnlyCreditNote, createStandaloneCreditNote, _creditNoteService, getCustomers, getDistinctWarehouses, getLotsForProduct, getProducts (+31 more)
 
 ### Community 130 - "sales_invoice_state.dart"
 Cohesion: 0.05
-Nodes (88): _canAddOrUpdateCartItem, _onAddCartItem, _onClearCart, _onConvertToCreditNote, _onInitializeTransaction, _onPrepareReversalCreditNote, _onRemoveCartItem, _onRemoveCartItems (+80 more)
+Nodes (91): _canAddOrUpdateCartItem, _onAddCartItem, _onClearCart, _onConvertToCreditNote, _onInitializeTransaction, _onPrepareReversalCreditNote, _onRemoveCartItem, _onRemoveCartItems (+83 more)
 
 ### Community 131 - "barcode_scanner_widget.dart"
-Cohesion: 0.06
-Nodes (43): ../../../auth/presentation/bloc/auth_bloc.dart, ../../../auth/presentation/bloc/auth_state.dart, _onStartCustomerSyncRequested, _onStartSyncRequested, _repository, _useCase, ../../../../core/widgets/industrial_module_layout.dart, ../../data/repositories/sales_invoice_sync_repository.dart (+35 more)
+Cohesion: 0.03
+Nodes (75): ../../../auth/presentation/bloc/auth_bloc.dart, ../../../auth/presentation/bloc/auth_state.dart, _onStartCustomerSyncRequested, _onStartSyncRequested, _repository, _useCase, ../bloc/sync_bloc.dart, ../bloc/sync_event.dart (+67 more)
 
 ### Community 132 - "ISalesInvoiceRepository"
 Cohesion: 0.07
-Nodes (20): SalesInvoiceCustomerDto, BankDto, CreditNoteReasonDto, CustomerLiveCreditDto, FacilityDto, IEnumerable, OpenInvoiceDto, PriceListDto (+12 more)
+Nodes (19): BankDto, CreditNoteReasonDto, CustomerLiveCreditDto, FacilityDto, IEnumerable, OpenInvoiceDto, PriceListDto, ProductLiveStockDto (+11 more)
 
 ### Community 133 - "standard_filter.dart"
 Cohesion: 0.06
@@ -1192,8 +1201,8 @@ Cohesion: 0.10
 Nodes (20): barcode, cce0, copyWith, fromJson, fromSqlMap, isSynced, itemCode, itemName (+12 more)
 
 ### Community 136 - "memory_write"
-Cohesion: 0.06
-Nodes (32): ../../../data/models/credit_note_model.dart, ../../../domain/services/pricing_engine_service.dart, ../../../domain/services/vat_calculator_service.dart, _allowProgrammaticPop, _buildCalcRow, _buildCalculationCard, _buildDeliveryDateCard, _buildReversalTypeSelector (+24 more)
+Cohesion: 0.07
+Nodes (26): ../../../../../core/navigation/app_routes.dart, ../../../../../core/utils/barcode_scanner/hardware_scanner_mixin.dart, ../../../../../core/utils/barcode_scanner/offline_barcode_processor.dart, _buildCalcRow, _buildCalculationCard, _buildDeliveryDateCard, _checkedDocId, _checkReversalStatus (+18 more)
 
 ### Community 137 - "sales_order_dto.dart"
 Cohesion: 0.10
@@ -1204,12 +1213,12 @@ Cohesion: 0.10
 Nodes (19): appVersion, AuditMetadata, createdAt, createdByUserId, createdByUserName, customerCode, customerName, deviceId (+11 more)
 
 ### Community 139 - "ILogisticsRepository"
-Cohesion: 0.04
-Nodes (48): ../entities/sync_progress.dart, call, repository, execute, repository, execute, GetSalesOrderDetailsUseCase, repository (+40 more)
+Cohesion: 0.09
+Nodes (22): execute, GetProductionTrackingUseCase, repository, execute, GetSalesOrderDetailsUseCase, repository, execute, repository (+14 more)
 
 ### Community 140 - "production_tracking_so_breakdown_screen.dart"
 Cohesion: 0.03
-Nodes (67): ../../../../../core/utils/barcode_scanner/hardware_scanner_mixin.dart, ../../../../../core/widgets/filter_input_widgets.dart, ../../../../../core/widgets/search_picker_sheet.dart, ../../../../../core/widgets/standard_filter.dart, build, createState, dispose, _hasMore (+59 more)
+Nodes (73): add_item_detail_screen.dart, ../../../../../core/widgets/filter_input_widgets.dart, ../../../../../core/widgets/search_picker_sheet.dart, ../../../../../core/widgets/standard_filter.dart, build, createState, dispose, _hasMore (+65 more)
 
 ### Community 141 - "SnapshotService"
 Cohesion: 0.15
@@ -1220,44 +1229,44 @@ Cohesion: 0.08
 Nodes (29): ../../bloc/manufacturing_bloc.dart, ../../bloc/manufacturing_state.dart, ./end_of_day_screen.dart, build, _buildMenuCard, createState, _hasAccess, icon (+21 more)
 
 ### Community 143 - "code_search"
-Cohesion: 0.24
-Nodes (10): List, EndOfDayResult, X3ImportResult, ConcurrentDictionary, IHttpContextAccessor, IServiceScopeFactory, string, Task (+2 more)
+Cohesion: 0.22
+Nodes (9): List, EndOfDayResult, X3ImportResult, ConcurrentDictionary, IHttpContextAccessor, IServiceScopeFactory, string, SageX3SoapService (+1 more)
 
 ### Community 144 - "memory_search"
 Cohesion: 0.11
 Nodes (18): AppBarcodeScanner, _AppBarcodeScannerState, autoStart, build, createState, dispose, _handleScan, height (+10 more)
 
 ### Community 145 - "sales_invoice_product_repository.dart"
-Cohesion: 0.05
-Nodes (37): build, _buildStatusBadge, lineNumber, onDelete, scan, ScanItemCard, barcode_scanner/scan_item_card.dart, build (+29 more)
+Cohesion: 0.11
+Nodes (18): widgets/scan_item_card.dart, build, _buildStatusBadge, canDelete, lineNumber, onDelete, scan, ScanItemCard (+10 more)
 
 ### Community 146 - ".GetLatestDeviceSyncs"
 Cohesion: 0.11
 Nodes (14): FiscalBuyerContext, FiscaliseDocumentRequestDto, FiscalSellerContext, IEnumerable, JsonSerializerOptions, List, FiscalErrorItemDto, FiscalisePaymentDto (+6 more)
 
 ### Community 147 - "CogniLayer/CogniLayer/mcp-server/agent_orchestration.py"
-Cohesion: 0.13
-Nodes (13): ConcurrentDictionary, Func, ILogger, SnapshotFileResult, string, T, Task, SnapshotService (+5 more)
+Cohesion: 0.08
+Nodes (22): DateTime, Func, SnapshotFileResult, T, Task, ISnapshotService, SnapshotFileResult, ConcurrentDictionary (+14 more)
 
 ### Community 148 - "session_bridge"
-Cohesion: 0.03
-Nodes (69): ArgumentError, CreditNoteService, db, main, service, async, cancelInvoice, _dbHelper (+61 more)
+Cohesion: 0.10
+Nodes (19): async, cancelInvoice, _dbHelper, _getCreditNoteTransactionLines, getCustomersWithTransactions, getEodReportData, getProductsSoldToCustomer, getReversedLineIds (+11 more)
 
 ### Community 150 - "app_settings.dart"
 Cohesion: 0.07
 Nodes (26): Exception, _buildExceptionFromMap, code, description, documentNo, _ensureOnlineSession, errors, fetchFiscalCredentials (+18 more)
 
 ### Community 151 - "order_event.dart"
-Cohesion: 0.05
-Nodes (40): dart:async, build, child, createState, _debounceTimer, didUpdateWidget, dispose, _handleStateChanged (+32 more)
+Cohesion: 0.10
+Nodes (20): build, child, createState, _debounceTimer, didUpdateWidget, dispose, _handleStateChanged, hasActiveFilters (+12 more)
 
 ### Community 152 - "production_tracking_scanner.dart"
-Cohesion: 0.11
-Nodes (11): DateTime, ICollection, StagingCreditNoteHeader, StagingCreditNoteLine, StagingCreditNoteRefund, DateTime, ICollection, StagingSalesInvoiceHeader (+3 more)
+Cohesion: 0.08
+Nodes (22): body, bottomNavigationBar, build, extraActions, floatingActionButton, IndustrialModuleLayout, showHome, showLogout (+14 more)
 
 ### Community 154 - "login_screen.dart"
 Cohesion: 0.04
-Nodes (48): _addProduct, build, _buildBottomBar, _buildDatePicker, _buildDatePickerIcon, _buildDefaultsBanner, _buildDropdownTile, _buildExistingSOPicker (+40 more)
+Nodes (49): package:enterprise_auth_mobile/core/utils/barcode_scanner/product_scan_floating_screen.dart, _addProduct, build, _buildBottomBar, _buildDatePicker, _buildDatePickerIcon, _buildDefaultsBanner, _buildDropdownTile (+41 more)
 
 ### Community 155 - "CogniLayer/CogniLayer/mcp-server/utils.py"
 Cohesion: 0.07
@@ -1269,19 +1278,19 @@ Nodes (26): addPrinter, currentMode, _defaultDirectIpPrinterId, _defaultSystemPr
 
 ### Community 157 - "CogniLayerTUI"
 Cohesion: 0.04
-Nodes (46): DateTime? get, _actionButton, _amber, build, _buildProductCard, _buildProductList, _buildScanRow, conversion (+38 more)
+Nodes (47): DateTime? get, package:enterprise_auth_mobile/features/logistics/presentation/bloc/sync_event.dart, _actionButton, _amber, build, _buildProductCard, _buildProductList, _buildScanRow (+39 more)
 
 ### Community 158 - "CogniLayer/mcp-server/embedder.py"
 Cohesion: 0.07
 Nodes (27): package:uuid/uuid.dart, _assignedLocation, _assignedSite, _assignedWarehouse, deviceId, deviceInfo, DeviceInfoService, _deviceName (+19 more)
 
 ### Community 160 - "code_index"
-Cohesion: 0.03
-Nodes (58): FakeAuthRepository, _attemptOfflineLogin, _dio, forgotPassword, _handleDioError, isOfflineSessionValid, _isRefreshing, login (+50 more)
+Cohesion: 0.07
+Nodes (27): _attemptOfflineLogin, _dio, forgotPassword, _handleDioError, isOfflineSessionValid, _isRefreshing, login, logout (+19 more)
 
 ### Community 161 - "CogniLayer/mcp-server/utils.py"
-Cohesion: 0.11
-Nodes (18): _baseUrl, createRole, createUser, deleteRole, _dio, getGroups, getRoles, getSites (+10 more)
+Cohesion: 0.17
+Nodes (11): amountOnlyCreditNote, AppRoutes, customerSelection, home, login, orderSummary, paymentProcessing, productSelection (+3 more)
 
 ### Community 164 - "transfer_screen.dart"
 Cohesion: 0.12
@@ -1316,24 +1325,24 @@ Cohesion: 0.04
 Nodes (44): 1. Install (30 seconds), 2. Optional: Turbocharge search, 3. Optional: Add Codex CLI support, 4. Verify, Architecture (for the curious), Clusters - related facts organized into groups, Code Intelligence, Code Intelligence: "What happens if I change processOrder?" (+36 more)
 
 ### Community 172 - "dart:async"
-Cohesion: 0.15
-Nodes (12): package:enterprise_auth_mobile/features/logistics/data/repositories/local_repository.dart, _timer, _deliveryRepository, _isSyncing, _localRepository, _random, _scheduleNextSync, startPeriodicSync (+4 more)
+Cohesion: 0.14
+Nodes (13): dart:math, _deliveryRepository, _isSyncing, _localRepository, _random, _scheduleNextSync, startPeriodicSync, stopPeriodicSync (+5 more)
 
 ### Community 173 - "secure_storage_service.dart"
 Cohesion: 0.10
-Nodes (23): cartItems, config, copyWith, customer, deliveryDate, grandTotal, message, originalDocumentId (+15 more)
+Nodes (24): cartItems, config, copyWith, customer, deliveryDate, grandTotal, message, originalDocumentId (+16 more)
 
 ### Community 174 - "manufacturing_event.dart"
 Cohesion: 0.04
-Nodes (56): addItem, basePrice, clearCart, consolidateCartItemsForDisplay, ConsolidatedCartGroup, copyWith, customer, deliveryDate (+48 more)
+Nodes (55): addItem, basePrice, clearCart, consolidateCartItemsForDisplay, ConsolidatedCartGroup, copyWith, customer, deliveryDate (+47 more)
 
 ### Community 177 - "What You Must Do When Invoked"
 Cohesion: 0.08
 Nodes (23): For /graphify add and --watch, For /graphify query, For the commit hook and native CLAUDE.md integration, For --update and --cluster-only, /graphify, Honesty Rules, Interpreter guard for subcommands, Part A - Structural extraction for code files (+15 more)
 
 ### Community 178 - "TestUtilsSessionScan"
-Cohesion: 0.05
-Nodes (34): auth_config.dart, ApiConfig, localPort, serverIp, serverPort, sessionTimeout, AuthConfig, jwtExpiryWarningThreshold (+26 more)
+Cohesion: 0.07
+Nodes (29): auth_config.dart, ApiConfig, localPort, serverIp, serverPort, sessionTimeout, AuthConfig, jwtExpiryWarningThreshold (+21 more)
 
 ### Community 179 - "i_sales_repository.dart"
 Cohesion: 0.08
@@ -1344,16 +1353,16 @@ Cohesion: 0.07
 Nodes (30): ../../../../core/utils/audio/audio_service.dart, ../../../../core/utils/barcode_scanner/barcode_scanner_widget.dart, _addManualOneKg, build, createState, dispose, initialScans, initState (+22 more)
 
 ### Community 181 - "api_config.dart"
-Cohesion: 0.10
-Nodes (16): Guid, ICollection, Role, Guid, ICollection, UserGroup, ApplicationDbContext, Guid (+8 more)
+Cohesion: 0.09
+Nodes (21): Guid, ICollection, Permission, Guid, ICollection, Role, Guid, ICollection (+13 more)
 
 ### Community 182 - "CogniLayer/CogniLayer/mcp-server/indexer/chunker.py"
 Cohesion: 0.29
 Nodes (4): Fact, ProductMappingTests, EnterpriseAuth.UnitTests, ProductMappingTests
 
 ### Community 183 - "CodeGraphScreen"
-Cohesion: 0.18
-Nodes (9): IHttpContextAccessor, string, SyncSettings, HeaderX3SchemaProvider, EnterpriseAuth.Api.Infrastructure.Features.SchemaManagement, IX3SchemaProvider, Regex, EnterpriseAuth.Api.Infrastructure.Features.SchemaManagement (+1 more)
+Cohesion: 0.11
+Nodes (18): _baseUrl, createRole, createUser, deleteRole, _dio, getGroups, getRoles, getSites (+10 more)
 
 ### Community 184 - "FactsScreen"
 Cohesion: 0.12
@@ -1368,8 +1377,8 @@ Cohesion: 0.25
 Nodes (7): email, id, permissions, props, siteCode, username, User
 
 ### Community 187 - "consolidate"
-Cohesion: 0.05
-Nodes (49): SalesOrder, Equatable, canCreate, canDelete, canRead, canUpdate, copyWith, description (+41 more)
+Cohesion: 0.07
+Nodes (31): SalesOrder, Equatable, canCreate, canDelete, canRead, canUpdate, copyWith, description (+23 more)
 
 ### Community 188 - "FactsScreen"
 Cohesion: 0.09
@@ -1381,7 +1390,7 @@ Nodes (16): build, _buildActionButton, _buildDropdown, _buildLocationSelection, 
 
 ### Community 190 - "open_invoice_model.dart"
 Cohesion: 0.11
-Nodes (17): allocatedAmount, company, copyWith, customerName, customerNo, docType, documentNo, dueDate (+9 more)
+Nodes (18): allocatedAmount, company, copyWith, customerName, customerNo, docType, documentNo, dueDate (+10 more)
 
 ### Community 191 - "sales_rep_model.dart"
 Cohesion: 0.15
@@ -1396,8 +1405,8 @@ Cohesion: 0.06
 Nodes (35): _addBluetoothPrinterButton, _addIpPrinterButton, _addPrinterButton, _bluetoothPrinterList, _BluetoothPrinterPickerDialog, _BluetoothPrinterPickerDialogState, build, _buildBluetoothTab (+27 more)
 
 ### Community 194 - "audio_service.dart"
-Cohesion: 0.10
-Nodes (20): AudioService, dispose, _errorPlayer, _initialize, _instance, playError, playSuccess, _successPlayer (+12 more)
+Cohesion: 0.09
+Nodes (23): AudioService, dispose, _ensureInitialized, _errorPlayer, _initFuture, _initialize, _instance, playError (+15 more)
 
 ### Community 195 - "EfUserRepository"
 Cohesion: 0.15
@@ -1412,20 +1421,20 @@ Cohesion: 0.08
 Nodes (24): runtime, runtime, assemblyVersion, fileVersion, assemblyVersion, fileVersion, assemblyVersion, fileVersion (+16 more)
 
 ### Community 199 - "CogniLayer/mcp-server/register_codex.py"
-Cohesion: 0.08
-Nodes (22): ../../../../core/network_service.dart, Dio get, _loadTheme, setTheme, _themeKey, toggleTheme, _applyUnsyncedLedgerToStock, _dio (+14 more)
+Cohesion: 0.11
+Nodes (17): ../../../../core/network_service.dart, Dio get, _applyUnsyncedLedgerToStock, _dio, fetchLiveCustomerCredit, fetchLiveProductStock, getDistinctSites, getDistinctWarehouses (+9 more)
 
 ### Community 201 - "sales_invoice_customer.dart"
-Cohesion: 0.12
-Nodes (16): ../../../../../core/services/printer_service.dart, dart:typed_data, build, pdfBytes, PdfPreviewScreen, title, package:printing/printing.dart, ../pages/sales_invoice/pdf_preview_screen.dart (+8 more)
+Cohesion: 0.11
+Nodes (17): basePrice, _CandidateRuleEval, _dbHelper, discountAmt, discountPct, matchKey1, matchKey2, pli (+9 more)
 
 ### Community 202 - "printer_device.dart"
-Cohesion: 0.13
-Nodes (18): currentSiteCode, dashboardSearchQuery, excessPools, items, ManufacturingFailure, ManufacturingInitial, ManufacturingLoadInProgress, ManufacturingState (+10 more)
+Cohesion: 0.12
+Nodes (15): main, package:enterprise_auth_mobile/core/config/api_config.dart, package:enterprise_auth_mobile/core/config/auth_config.dart, package:enterprise_auth_mobile/features/logistics/presentation/bloc/sales_invoice_sync_state.dart, main, build, child, createState (+7 more)
 
 ### Community 203 - "product_master_dto.dart"
-Cohesion: 0.08
-Nodes (17): ITokenService, AuthService, DateTime, Guid, ICollection, User, IPasswordHasher, Guid (+9 more)
+Cohesion: 0.10
+Nodes (12): ITokenService, AuthService, IPasswordHasher, Guid, IEnumerable, Task, User, IUserRepository (+4 more)
 
 ### Community 204 - "pricing_result.dart"
 Cohesion: 0.15
@@ -1436,8 +1445,8 @@ Cohesion: 0.09
 Nodes (22): 1.1 The Problem with the Legacy Flow, 1.2 The Customer-Centric Architecture, 1. Executive Summary & Paradigm Shift, 2.1 Safeguard 1: Cart Invariant Guard (No Cross-Customer Cart Bleed), 2.2 Safeguard 2: Real-Time Dynamic Ledger Balance, 2.3 Safeguard 3: Customer `HOLD` Status (`BPCSTA = 3`) Policy, 2.4 Safeguard 4: Route Dispatch Bar in `CustomerSelectionScreen`, 2.5 Safeguard 5: Open Invoices Unified Horizon (Sage X3 + Local Unsynced Dues) (+14 more)
 
 ### Community 206 - "Community 206"
-Cohesion: 0.12
-Nodes (15): createAmountOnlyCreditNote, createStandaloneCreditNote, getCustomers, getDistinctWarehouses, getLotsForProduct, getProducts, getSalesOrderDetails, getSalesOrders (+7 more)
+Cohesion: 0.04
+Nodes (48): ../entities/sync_progress.dart, SecureStorageService, LocalDatabaseHelper, _dbHelper, getUnsyncedScans, LocalRepository, markScansAsSynced, saveScan (+40 more)
 
 ### Community 207 - "4. Technical Implementation Plan"
 Cohesion: 0.11
@@ -1448,24 +1457,24 @@ Cohesion: 0.14
 Nodes (13): BarcodeModel, BarcodeProcessor, cleanBarcode, formatQuantity, invalid, isValid, isValidBarcode, itemCode (+5 more)
 
 ### Community 209 - "CogniLayer/CogniLayer/tests/test_db.py"
-Cohesion: 0.03
-Nodes (67): basePrice, _CandidateRuleEval, _dbHelper, discountAmt, discountPct, matchKey1, matchKey2, pli (+59 more)
+Cohesion: 0.05
+Nodes (36): LocalDatabaseHelper, package:enterprise_auth_mobile/core/secure_storage_service.dart, _dbHelper, getUnsyncedScans, LocalRepository, markScansAsSynced, saveScan, code (+28 more)
 
 ### Community 210 - "Community 210"
 Cohesion: 0.08
 Nodes (23): badgeColor, code, codeApproved, codeQuarantine, codeRejected, description, fromCode, fromId (+15 more)
 
 ### Community 211 - "Community 211"
-Cohesion: 0.14
-Nodes (14): Microsoft.IdentityModel.JsonWebTokens, Microsoft.IdentityModel.Tokens, assemblyVersion, fileVersion, assemblyVersion, fileVersion, dependencies, runtime (+6 more)
+Cohesion: 0.09
+Nodes (22): package:enterprise_auth_mobile/features/logistics/presentation/widgets/label_qr_generator.dart, AggregationMode, build, _buildActionBar, _buildEmptyState, _buildItemTile, _buildModeButton, _buildScannedList (+14 more)
 
 ### Community 212 - "CogniLayer/tests/test_memory_write.py"
-Cohesion: 0.15
-Nodes (12): assignedSite, code, copyWith, fromJson, fromMap, hashCode, name, operator (+4 more)
+Cohesion: 0.12
+Nodes (16): FormState, package:flutter_animate/flutter_animate.dart, build, _buildLoginForm, _buildLogo, _buildTextFormField, createState, dispose (+8 more)
 
 ### Community 213 - "Community 213"
-Cohesion: 0.13
-Nodes (14): EndOfDayResult, List, Staging, StagingCreditNoteHeader, StagingSalesInvoiceHeader, StagingSalesInvoiceLine, StagingSalesInvoicePayment, Task (+6 more)
+Cohesion: 0.15
+Nodes (12): EndOfDayResult, List, Staging, StagingCreditNoteHeader, StagingSalesInvoiceHeader, StagingSalesInvoiceLine, StagingSalesInvoicePayment, Task (+4 more)
 
 ### Community 215 - "MainActivity.kt"
 Cohesion: 0.21
@@ -1488,8 +1497,8 @@ Cohesion: 0.11
 Nodes (18): CogniLayer/CogniLayer/docs/codex-safe-multi-agent-prd.md, 12. Feature Flag and Config, 15.1 Heartbeat and expiry semantics, 15. Scope and Claim Model, 17. Code graph freshness, 18. Why not launch multiple Codex CLI processes, 19. Backward Compatibility, 1. Problem (+10 more)
 
 ### Community 220 - "resolve_references"
-Cohesion: 0.17
-Nodes (12): ../../data/local/local_database_helper.dart, build, _buildCountGrid, _buildEmptyState, _buildHistoryCard, createState, _history, initState (+4 more)
+Cohesion: 0.11
+Nodes (18): canCreate, canDelete, canRead, canUpdate, copyWith, description, email, id (+10 more)
 
 ### Community 221 - "Community 221"
 Cohesion: 0.17
@@ -1501,7 +1510,7 @@ Nodes (11): ClaimsPrincipal, Context, Error, IActionResult, ILogger, ISalesInvoi
 
 ### Community 223 - "Community 223"
 Cohesion: 0.03
-Nodes (91): AuthState get, _loadTheme, setTheme, _themeKey, toggleTheme, Fake, build, createState (+83 more)
+Nodes (81): _dbHelper, ensureHardcodedSalesOrderSeeded, _getDb, getSalesOrderDetails, getSalesOrders, hardcodedCustomerCode, hardcodedCustomerName, hardcodedOrderNumber (+73 more)
 
 ### Community 224 - "TestSessionInit"
 Cohesion: 0.18
@@ -1514,6 +1523,10 @@ Nodes (11): _buildDivider, _buildFooter, _buildHeader, _buildLineItems, _buildMe
 ### Community 226 - "CogniLayer/CogniLayer/tui/widgets/heat_cell.py"
 Cohesion: 0.04
 Nodes (44): ../../../../../core/services/device_heartbeat_service.dart, count, creditLimit, customerCode, _decodeJsonListPayload, _dio, direction, documentId (+36 more)
+
+### Community 227 - "Community 227"
+Cohesion: 0.13
+Nodes (14): ../../data/models/open_invoice_model.dart, OpenInvoiceModel, package:flutter/services.dart, build, invoice, isSelectable, isSelected, maxAllowedAllocation (+6 more)
 
 ### Community 228 - "resolve_references"
 Cohesion: 0.33
@@ -1560,8 +1573,8 @@ Cohesion: 0.40
 Nodes (5): runtime, assemblyVersion, fileVersion, AutoMapper/12.0.1, lib/netstandard2.1/AutoMapper.dll
 
 ### Community 240 - "Community 240"
-Cohesion: 0.22
-Nodes (6): Func, SnapshotFileResult, T, Task, EnterpriseAuth.Api.Infrastructure.Features.SnapshotManagement, ISnapshotService
+Cohesion: 0.13
+Nodes (15): close, _onStartSyncRequested, _onStartX3SoapExportRequested, _onSyncProgressUpdated, _progressSubscription, _synchronizeLogisticsUseCase, ../../domain/usecases/synchronize_logistics_use_case.dart, close (+7 more)
 
 ### Community 241 - "Community 241"
 Cohesion: 0.19
@@ -1580,8 +1593,8 @@ Cohesion: 0.18
 Nodes (9): ActionExecutingContext, ActionExecutionDelegate, ScanProductionDbContext, Task, IAsyncActionFilter, DeviceLicenseActionFilter, EnterpriseAuth.Api.Infrastructure.Security, ValidateDeviceLicenseAttribute (+1 more)
 
 ### Community 245 - "ApplicationDbContext"
-Cohesion: 0.11
-Nodes (12): Guid, ICollection, Permission, DbSet, ModelBuilder, ApplicationDbContext, ModelBuilder, DbContext (+4 more)
+Cohesion: 0.15
+Nodes (7): ModelBuilder, ModelBuilder, DbContext, ApplicationDbContext, EnterpriseAuth.Api.Infrastructure.Persistence, EnterpriseAuth.Api.Infrastructure.Persistence, ScanProductionDbContext
 
 ### Community 246 - "2. Challenging the Workflow (Critical Flaw & Edge Case Analysis)"
 Cohesion: 0.12
@@ -1604,28 +1617,28 @@ Cohesion: 0.15
 Nodes (13): Microsoft.IdentityModel.Logging, assemblyVersion, fileVersion, assemblyVersion, fileVersion, dependencies, runtime, dependencies (+5 more)
 
 ### Community 252 - "Community 252"
-Cohesion: 0.25
-Nodes (7): email, id, permissions, props, siteCode, User, username
+Cohesion: 0.18
+Nodes (14): DashboardSearchChanged, date, isPrepared, itemCode, ManufacturingEvent, ManufacturingSchemaChanged, props, query (+6 more)
 
 ### Community 258 - "user_dto.dart"
 Cohesion: 0.22
 Nodes (8): email, fromJson, id, permissions, siteCode, token, UserDto, username
 
 ### Community 259 - "Community 259"
-Cohesion: 0.04
-Nodes (56): dart:ui, db, main, db, dio, FakeNetworkService, lastRequestOptions, main (+48 more)
+Cohesion: 0.05
+Nodes (44): ArgumentError, CreditNoteService, db, main, Database, db, main, service (+36 more)
 
 ### Community 261 - "2. Flaw Analysis & Challenges to Initial Plan"
 Cohesion: 0.12
 Nodes (15): 1. Executive Summary & Flaw Assessment, 1. `GetProductsAsync(string sitecode)`, 2. Flaw Analysis & Challenges to Initial Plan, 2. `GetItemStockDetailsAsync(string sitecode)`, 3. Hardened Technical Specifications, 4. Execution Plan & Validation Milestones, A. Centralized Site Code Resolver Helper, B. Hardened SQL Queries in [`EfSalesInvoiceRepository.cs`](file:///d:/enterprise_auth_system/backend/src/EnterpriseAuth.Api/Infrastructure/Persistence/EfSalesInvoiceRepository.cs) (+7 more)
 
 ### Community 262 - "ControllerBase"
-Cohesion: 0.12
-Nodes (16): _currencyFormat, CurrencyFormatter, currencySymbol, format, formatDiscount, formatNumber, _numberFormat, static final NumberFormat (+8 more)
+Cohesion: 0.09
+Nodes (21): _loadTheme, setTheme, _themeKey, toggleTheme, _currencyFormat, CurrencyFormatter, currencySymbol, format (+13 more)
 
 ### Community 263 - "sales_order_card.dart"
 Cohesion: 0.04
-Nodes (47): ../../domain/entities/sales_order.dart, build, _buildInfoRow, isDeliveryMode, onRefresh, order, permissions, SalesOrderCard (+39 more)
+Nodes (48): ../../domain/entities/sales_order.dart, build, _buildInfoRow, isDeliveryMode, onRefresh, order, permissions, SalesOrderCard (+40 more)
 
 ### Community 275 - "2. Granular Task Breakdown"
 Cohesion: 0.13
@@ -1648,8 +1661,8 @@ Cohesion: 0.12
 Nodes (16): dispose, _initScanner, initState, onHardwareScan, _scannerService, _scannerSubscription, HardwareScannerService, dispose (+8 more)
 
 ### Community 290 - "Community 290"
-Cohesion: 0.25
-Nodes (7): _buildDivider, _buildMetaRow, CashCollectionPdfService, generateCollectionReceiptPdf, generateSingleReceiptPdf, numberFormat, thermal_template.dart
+Cohesion: 0.13
+Nodes (14): createAmountOnlyCreditNote, createStandaloneCreditNote, getCustomers, getDistinctWarehouses, getLotsForProduct, getProducts, getSalesOrderDetails, getSalesOrders (+6 more)
 
 ### Community 291 - "Community 291"
 Cohesion: 0.09
@@ -1659,9 +1672,13 @@ Nodes (21): ../../domain/entities/location_lookup.dart, fromJson, location, Loca
 Cohesion: 0.15
 Nodes (13): CogniLayer/docs/claude-code-memory-integration-plan-2026-03-31.md, Claude Code Memory Integration Plan, Expected Outcomes, Goals, Non-Regressions, Phase 1: Shadow Foundation, Phase 2: Structured Session Continuity, Phase 3: Compact Retrieval (+5 more)
 
+### Community 293 - "Community 293"
+Cohesion: 0.14
+Nodes (14): Microsoft.IdentityModel.JsonWebTokens, Microsoft.IdentityModel.Tokens, assemblyVersion, fileVersion, assemblyVersion, fileVersion, dependencies, runtime (+6 more)
+
 ### Community 294 - "X3HistoryDocumentDto"
-Cohesion: 0.13
-Nodes (14): FiscalSettings, HttpGet, IActionResult, ISageX3SoapService, ISalesInvoiceRepository, ISiteContextResolver, ISnapshotService, IX3SchemaProvider (+6 more)
+Cohesion: 0.22
+Nodes (4): HttpGet, IActionResult, Task, SalesInvoiceController
 
 ### Community 295 - "Community 295"
 Cohesion: 0.25
@@ -1680,28 +1697,28 @@ Cohesion: 0.11
 Nodes (17): EnterpriseAuth.Api.Core.Application.DTOs, FiscalBuyerContext, FiscalErrorItemDto, FiscaliseDocumentRequestDto, FiscaliseLineDto, FiscalisePaymentDto, FiscaliseResultDto, FiscalSellerContext (+9 more)
 
 ### Community 301 - "Community 301"
-Cohesion: 0.25
-Nodes (4): Task, IStagingService, EnterpriseAuth.Api.Core.Application.Interfaces, IStagingService
+Cohesion: 0.17
+Nodes (12): ../../data/local/local_database_helper.dart, build, _buildCountGrid, _buildEmptyState, _buildHistoryCard, createState, _history, initState (+4 more)
 
 ### Community 302 - "Community 302"
-Cohesion: 0.07
-Nodes (25): HttpGet, IActionResult, ISitesRepository, Task, SitesController, SyncSettings, SiteDto, IEnumerable (+17 more)
+Cohesion: 0.05
+Nodes (33): HttpGet, IActionResult, ISitesRepository, Task, SitesController, SyncSettings, SiteDto, IEnumerable (+25 more)
 
 ### Community 303 - "Community 303"
-Cohesion: 0.21
-Nodes (6): DateTime, Guid, EodProcessAudit, DateTime, Guid, Excess
+Cohesion: 0.11
+Nodes (21): ../bloc/sync_state.dart, class, Color, dart:ui, _buildPoolBadge, _buildProductCard, _buildStat, createState (+13 more)
 
 ### Community 304 - "Community 304"
-Cohesion: 0.06
-Nodes (31): fromJson, itemCode, lot, LotDto, siteCode, toSqlMap, barcode, fromJson (+23 more)
+Cohesion: 0.13
+Nodes (13): fromJson, itemCode, lot, LotDto, siteCode, toSqlMap, ../local/local_database_helper.dart, fromJson (+5 more)
 
 ### Community 305 - "lookup_dto.dart"
 Cohesion: 0.33
 Nodes (5): code, fromJson, LookupDto, name, toSqlMap
 
 ### Community 306 - "Community 306"
-Cohesion: 0.47
-Nodes (3): SalesInvoiceItemStockDto, LorryScope, SalesInvoiceLineDto
+Cohesion: 0.10
+Nodes (18): EffectiveSiteCode, Error, FiscalSettings, ILogger, ISageX3SoapService, ISalesInvoiceRepository, ISiteContextResolver, ISnapshotService (+10 more)
 
 ### Community 308 - "gradlew"
 Cohesion: 0.60
@@ -1720,28 +1737,48 @@ Cohesion: 0.25
 Nodes (7): financialSiteCode, isMultiSiteAdmin, legalCompany, rawSiteCode, shippingSiteCode, SiteContext, toString
 
 ### Community 313 - "Community 313"
-Cohesion: 0.14
+Cohesion: 0.13
 Nodes (11): HttpPost, List, DateTime, OpenInvoiceDto, OpenInvoicePaymentSyncDto, List, SalesInvoiceLineDto, SalesInvoicePaymentSyncDto (+3 more)
+
+### Community 314 - "Community 314"
+Cohesion: 0.06
+Nodes (32): FakeAuthRepository, AuthRepository, forgotPassword, IAuthRepository, isOfflineSessionValid, login, logout, refreshToken (+24 more)
 
 ### Community 315 - "Community 315"
 Cohesion: 0.16
 Nodes (5): string, IDataProtector, EnterpriseAuth.Api.Infrastructure.Security, HepSecretProtector, IHepSecretProtector
 
+### Community 316 - "Community 316"
+Cohesion: 0.15
+Nodes (11): ../../domain/entities/sales_order_detail.dart, generate, generateCrate, generatePalette, LabelQrGenerator, parse, generate, generateCrate (+3 more)
+
+### Community 317 - "Community 317"
+Cohesion: 0.15
+Nodes (12): assignedSite, code, copyWith, fromJson, fromMap, hashCode, name, operator (+4 more)
+
+### Community 318 - "Community 318"
+Cohesion: 0.25
+Nodes (4): List, BulkStatusUpdateDto, DateTime, ProductionScanDto
+
+### Community 319 - "Community 319"
+Cohesion: 0.17
+Nodes (11): _timer, _deliveryRepository, _isSyncing, _localRepository, _random, _scheduleNextSync, startPeriodicSync, stopPeriodicSync (+3 more)
+
 ### Community 320 - "Community 320"
-Cohesion: 0.50
-Nodes (3): DateTime, Guid, DeviceLocation
+Cohesion: 0.15
+Nodes (13): System.Configuration.ConfigurationManager, assemblyVersion, fileVersion, System.Runtime.Caching/6.0.0, lib/net6.0/System.Runtime.Caching.dll, assemblyVersion, assetType, fileVersion (+5 more)
 
 ### Community 321 - "Community 321"
-Cohesion: 0.50
-Nodes (3): DateTime, Guid, LabelAudit
+Cohesion: 0.18
+Nodes (10): ValueChanged, build, hideLabel, IndustrialNumericKeypad, isExpanded, onBackspace, onClear, onDigitPressed (+2 more)
 
 ### Community 322 - "Community 322"
 Cohesion: 0.60
 Nodes (4): List, CreditNoteLineSyncDto, CreditNoteRefundSyncDto, CreditNoteSyncDto
 
 ### Community 323 - "Community 323"
-Cohesion: 0.20
-Nodes (9): displayName, fullInfo, location, LocationLookup, locationType, locationTypeName, site, warehouse (+1 more)
+Cohesion: 0.22
+Nodes (8): dart:async, getSettingsConfig, SettingsRepositoryMock, updateSettings, ../models/app_settings.dart, getSettingsConfig, SettingsRepositoryMock, updateSettings
 
 ### Community 324 - "TestTypeScriptParser"
 Cohesion: 0.05
@@ -1753,7 +1790,7 @@ Nodes (3): Task, Program, Program
 
 ### Community 328 - "Community 328"
 Cohesion: 0.17
-Nodes (11): barcode_processor.dart, barcode, description, itemCode, lotNumber, OfflineBarcodeProcessor, processBarcode, ScanResult (+3 more)
+Nodes (11): barcode, description, itemCode, lotNumber, OfflineBarcodeProcessor, processBarcode, ScanResult, standardWeight (+3 more)
 
 ### Community 329 - "WeatherForecast.cs"
 Cohesion: 0.50
@@ -1764,20 +1801,20 @@ Cohesion: 0.14
 Nodes (16): Dictionary, IConfiguration, List, ScanProductionDbContext, StagingCreditNoteHeader, StagingSalesInvoiceHeader, ConcurrentDictionary<string, Dictionary<string, List<string>>>, ConcurrentDictionary<string, HashSet<string>?> (+8 more)
 
 ### Community 331 - "Community 331"
-Cohesion: 0.50
-Nodes (3): DateTime, Guid, StagingEod
+Cohesion: 0.20
+Nodes (9): barcode, fromJson, productCode, productDescription, ProductMasterDto, salesUnit, standardWeight, stockUnit (+1 more)
 
 ### Community 332 - "Community 332"
-Cohesion: 0.50
-Nodes (3): DateTime, Guid, X3SoapAudit
+Cohesion: 0.20
+Nodes (9): barcode, fromJson, productCode, productDescription, ProductMasterDto, salesUnit, standardWeight, stockUnit (+1 more)
 
 ### Community 334 - "Community 334"
-Cohesion: 0.10
-Nodes (23): ../../../domain/models/transaction_config.dart, double get, TransactionConfig, cartItems, config, copyWith, customer, deliveryDate (+15 more)
+Cohesion: 0.11
+Nodes (22): TransactionConfig, cartItems, config, copyWith, customer, deliveryDate, grandTotal, message (+14 more)
 
 ### Community 336 - "Community 336"
-Cohesion: 0.13
-Nodes (19): LotLookupDto, ProductLookupDto, SiteLookupDto, DateTime, Dictionary, Guid, List, EodProcessAuditDto (+11 more)
+Cohesion: 0.24
+Nodes (9): _triggerSync, customerCode, customerName, ResetSalesInvoiceSyncRequested, SalesInvoiceSyncEvent, siteCode, StartSalesInvoiceSyncRequested, build (+1 more)
 
 ### Community 337 - "Community 337"
 Cohesion: 0.17
@@ -1795,13 +1832,17 @@ Nodes (3): code, name, SalesRep
 Cohesion: 0.50
 Nodes (4): entities/site.dart, code, name, Site
 
+### Community 341 - "Community 341"
+Cohesion: 0.28
+Nodes (8): customerCode, date, LoadFiltersRequested, LoadSalesOrderItemsRequested, OrderEvent, props, salesRepCode, site
+
 ### Community 342 - "Community 342"
-Cohesion: 0.07
-Nodes (29): _getCustomersUseCase, _getProductionTrackingUseCase, _getSalesRepsUseCase, _getSitesUseCase, _onLoadFiltersRequested, _onLoadSalesOrderItemsRequested, ../../domain/entities/sales_order_detail.dart, ../../domain/usecases/get_customers_use_case.dart (+21 more)
+Cohesion: 0.13
+Nodes (18): _getCustomersUseCase, _getProductionTrackingUseCase, _getSalesRepsUseCase, _getSitesUseCase, _onLoadFiltersRequested, _onLoadSalesOrderItemsRequested, ../../domain/usecases/get_customers_use_case.dart, ../../domain/usecases/get_production_tracking_use_case.dart (+10 more)
 
 ### Community 345 - "Community 345"
-Cohesion: 0.22
-Nodes (8): completed, error, initial, isCompleted, progress, status, SyncProgress, DeliveryRepository
+Cohesion: 0.25
+Nodes (7): completed, error, initial, isCompleted, progress, status, SyncProgress
 
 ### Community 347 - "3. Step-by-Step Implementation Tasks"
 Cohesion: 0.17
@@ -1815,6 +1856,14 @@ Nodes (3): Fact, UnitTest1, UnitTest1
 Cohesion: 0.67
 Nodes (3): @visibleForTesting, setTestDatabase, setTestDatabase
 
+### Community 351 - "Community 351"
+Cohesion: 0.20
+Nodes (9): displayName, fullInfo, location, LocationLookup, locationType, locationTypeName, site, warehouse (+1 more)
+
+### Community 352 - "Community 352"
+Cohesion: 0.22
+Nodes (7): call, GetCustomersUseCase, repository, package:enterprise_auth_mobile/features/logistics/domain/entities/customer.dart, call, GetCustomersUseCase, repository
+
 ### Community 353 - "Community 353"
 Cohesion: 0.25
 Nodes (7): completed, error, initial, isCompleted, progress, status, SyncProgress
@@ -1823,9 +1872,17 @@ Nodes (7): completed, error, initial, isCompleted, progress, status, SyncProgres
 Cohesion: 0.17
 Nodes (11): 1. Context & Objectives, 2.1 User Site Code Resolution & Flow, 2. Technical Mapping Architecture, 3. Implementation Steps, 4. Verification & Testing Checklist, Implementation Plan: Map User Site Code to Tested Open Invoices Query, Objectives, Step 1: Update DTOs (Backend & Frontend) (+3 more)
 
+### Community 355 - "Community 355"
+Cohesion: 0.22
+Nodes (7): call, GetSalesRepsUseCase, repository, package:enterprise_auth_mobile/features/logistics/domain/entities/sales_rep.dart, call, GetSalesRepsUseCase, repository
+
+### Community 356 - "Community 356"
+Cohesion: 0.25
+Nodes (7): package:path/path.dart, close, databaseFactory, db, dbPath, main, results
+
 ### Community 357 - "sync_bloc.dart"
-Cohesion: 0.09
-Nodes (37): close, _onStartSyncRequested, _onStartX3SoapExportRequested, _onSyncProgressUpdated, _progressSubscription, SyncBloc, _synchronizeLogisticsUseCase, message (+29 more)
+Cohesion: 0.13
+Nodes (28): SyncBloc, message, progress, props, ResetSyncRequested, siteCode, StartSyncRequested, StartX3SoapExportRequested (+20 more)
 
 ### Community 358 - "Frontend Guidelines (Dart / Flutter)"
 Cohesion: 0.22
@@ -1843,13 +1900,41 @@ Nodes (8): 1. Data Source Mapping, 2. Implementation Plan, Payment SOAP Data Sou
 Cohesion: 0.22
 Nodes (8): Access Control, Backend (.NET API), Enterprise Auth System, Getting Started, I P L - N E W, Infrastructure Logic, Mobile (Flutter), Project Structure
 
+### Community 363 - "Community 363"
+Cohesion: 0.53
+Nodes (5): Guid, List, PermissionDto, RoleDto, UserGroupDto
+
 ### Community 364 - "Community 364"
 Cohesion: 0.17
 Nodes (11): copyWith, fromJson, id, ipAddress, mode, name, port, PrinterDevice (+3 more)
 
+### Community 365 - "Community 365"
+Cohesion: 0.25
+Nodes (7): email, id, permissions, props, siteCode, User, username
+
+### Community 366 - "Community 366"
+Cohesion: 0.33
+Nodes (5): _loadTheme, setTheme, _themeKey, toggleTheme, package:shared_preferences/shared_preferences.dart
+
+### Community 367 - "Community 367"
+Cohesion: 0.33
+Nodes (6): StartSingleCustomerSyncRequested, _handleSyncCustomer, OpenInvoicesScreen, _OpenInvoicesScreenState, _syncCustomerOpenInvoices, _syncCustomerHistory
+
+### Community 370 - "Community 370"
+Cohesion: 0.40
+Nodes (4): package:enterprise_auth_mobile/features/logistics/domain/entities/site.dart, call, GetSitesUseCase, repository
+
+### Community 371 - "Community 371"
+Cohesion: 0.40
+Nodes (5): assemblyVersion, fileVersion, runtime, Microsoft.IdentityModel.Abstractions/7.0.3, lib/net8.0/Microsoft.IdentityModel.Abstractions.dll
+
+### Community 376 - "Community 376"
+Cohesion: 0.50
+Nodes (3): DateTime, Guid, StagingEod
+
 ### Community 378 - "Community 378"
-Cohesion: 0.05
-Nodes (67): auth_event.dart, auth_state.dart, build, child, createState, didChangeAppLifecycleState, dispose, _handleInteraction (+59 more)
+Cohesion: 0.04
+Nodes (71): auth_event.dart, auth_state.dart, build, child, createState, didChangeAppLifecycleState, dispose, _handleInteraction (+63 more)
 
 ### Community 383 - "Community 383"
 Cohesion: 0.50
@@ -1857,11 +1942,11 @@ Nodes (3): EnterpriseAuth.Api.Core.Application.Common, FiscalSellerFallbackSetti
 
 ### Community 384 - "Community 384"
 Cohesion: 0.08
-Nodes (38): ManufacturingBloc, DashboardSearchChanged, date, isPrepared, itemCode, LoadProductionTrackingRequested, ManufacturingEvent, ManufacturingSchemaChanged (+30 more)
+Nodes (34): ManufacturingBloc, LoadProductionTrackingRequested, currentSiteCode, dashboardSearchQuery, excessPools, items, ManufacturingFailure, ManufacturingInitial (+26 more)
 
 ### Community 386 - "Community 386"
 Cohesion: 0.07
-Nodes (25): _baseUrl, createRole, createUser, deleteRole, _dio, getGroups, getRoles, getSites (+17 more)
+Nodes (25): roles, userGroups, UserManagementRepositoryMock, ../models/user_management.dart, _baseUrl, createRole, createUser, deleteRole (+17 more)
 
 ### Community 408 - "graphify reference: extra exports and benchmark"
 Cohesion: 0.25
@@ -1976,8 +2061,8 @@ Cohesion: 0.07
 Nodes (29): active, bases:Create new base, canvas:Create new canvas, command-palette:Open command palette, daily-notes:Open today's daily note, graph:Open graph view, switcher:Open quick switcher, templates:Insert template (+21 more)
 
 ### Community 445 - "CogniLayer/CogniLayer/mcp-server/tools/agent_review_run_start.py"
-Cohesion: 0.09
-Nodes (29): Bloc, OrderBloc, customerCode, date, LoadFiltersRequested, LoadSalesOrderItemsRequested, OrderEvent, props (+21 more)
+Cohesion: 0.14
+Nodes (19): OrderBloc, copyWith, customers, items, message, OrderFailure, OrderInitial, OrderLoadInProgress (+11 more)
 
 ### Community 446 - "CogniLayer/CogniLayer/mcp-server/tools/agent_run_list.py"
 Cohesion: 0.07
@@ -2004,8 +2089,8 @@ Cohesion: 0.07
 Nodes (27): barcodeType, customerCode, customerName, deliveryDate, description, eaQuantity, fromJson, isPrepared (+19 more)
 
 ### Community 457 - "Community 457"
-Cohesion: 0.03
-Nodes (100): AppRouter?, AuthRepository, FakeSecureStorageService, Completer, main, SecureStorageService, SecureStorageService, AuthRepository (+92 more)
+Cohesion: 0.06
+Nodes (31): Completer, HttpClientAdapter, execute, _FakeSynchronizeSalesInvoiceUseCase, main, nextCustomerResult, noSuchMethod, _repo (+23 more)
 
 ### Community 460 - "CogniLayer/CogniLayer/mcp-server/tools/agent_run_finish.py"
 Cohesion: 0.08
@@ -2027,17 +2112,13 @@ Nodes (23): For /graphify add and --watch, For /graphify query, For the commit h
 Cohesion: 0.09
 Nodes (23): dependencies, runtime, Azure.Core, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, System.Security.Cryptography.ProtectedData, System.Security.Permissions, assemblyVersion (+15 more)
 
-### Community 466 - "Community 466"
-Cohesion: 0.40
-Nodes (5): assemblyVersion, fileVersion, runtime, Microsoft.OpenApi/1.2.3, lib/netstandard2.0/Microsoft.OpenApi.dll
-
 ### Community 523 - "Community 523"
 Cohesion: 0.09
 Nodes (22): Microsoft.Data.SqlClient, Microsoft.EntityFrameworkCore.Abstractions, Microsoft.EntityFrameworkCore.Relational, Npgsql, assemblyVersion, fileVersion, assemblyVersion, fileVersion (+14 more)
 
 ### Community 525 - "Community 525"
-Cohesion: 0.15
-Nodes (14): Dictionary, IX3SchemaProvider, List, ScanProductionDbContext, string, SyncSettings, Task, StagingService (+6 more)
+Cohesion: 0.10
+Nodes (18): Task, IStagingService, Dictionary, IX3SchemaProvider, List, ScanProductionDbContext, string, SyncSettings (+10 more)
 
 ### Community 527 - "Community 527"
 Cohesion: 0.40
@@ -2065,7 +2146,7 @@ Nodes (19): customerCode, customerName, deliveryDate, fromJson, isPreparedForShi
 
 ### Community 534 - "Community 534"
 Cohesion: 0.11
-Nodes (18): allocatedAmount, company, copyWith, customerName, customerNo, docType, documentNo, dueDate (+10 more)
+Nodes (17): allocatedAmount, company, copyWith, customerName, customerNo, docType, documentNo, dueDate (+9 more)
 
 ### Community 535 - "Community 535"
 Cohesion: 0.11
@@ -2440,21 +2521,21 @@ Cohesion: 0.50
 Nodes (3): string, AuditLog, EnterpriseAuth.Api.Core.Domain.Entities
 
 ## Knowledge Gaps
-- **7779 isolated node(s):** `file-explorer`, `global-search`, `switcher`, `graph`, `backlink` (+7774 more)
+- **7804 isolated node(s):** `file-explorer`, `global-search`, `switcher`, `graph`, `backlink` (+7799 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **224 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **215 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `EnterpriseAuth.Api.Core.Domain.Entities` connect `EnterpriseAuth.Api.Core.Application.DTOs` to `Community 320`, `Community 321`, `Community 331`, `ScanProductionDbContext`, `product_master_dto.dart`, `Community 332`, `Community 303`, `ApplicationDbContext`, `api_config.dart`, `Community 213`, `FactsScreen`, `production_tracking_scanner.dart`?**
-  _High betweenness centrality (0.124) - this node is a cross-community bridge._
-- **Why does `ScanProductionDbContext` connect `ScanProductionDbContext` to `Community 320`, `Community 321`, `SalesInvoiceControllerTests`, `.CreateRepository`, `DevicesController`, `CogniLayer/CogniLayer/diagnose.py`, `Community 331`, `Community 332`, `Community 525`, `code_search`, `Community 303`, `SalesInvoiceController`, `EfSyncRepository`, `Community 213`, `EfSalesInvoiceRepository`, `FactsScreen`, `ApplicationDbContext`, `production_tracking_scanner.dart`?**
-  _High betweenness centrality (0.033) - this node is a cross-community bridge._
+- **Why does `EnterpriseAuth.Api.Core.Domain.Entities` connect `EnterpriseAuth.Api.Core.Application.DTOs` to `FactsScreen`, `Community 376`, `ScanProductionDbContext`, `api_config.dart`?**
+  _High betweenness centrality (0.120) - this node is a cross-community bridge._
+- **Why does `ScanProductionDbContext` connect `ScanProductionDbContext` to `Community 376`, `SalesInvoiceControllerTests`, `X3HistoryDocumentDto`, `.CreateRepository`, `DevicesController`, `CogniLayer/CogniLayer/diagnose.py`, `Community 525`, `code_search`, `EfSyncRepository`, `EnterpriseAuth.Api.Core.Application.DTOs`, `EfSalesInvoiceRepository`, `FactsScreen`, `ApplicationDbContext`?**
+  _High betweenness centrality (0.032) - this node is a cross-community bridge._
 - **Why does `SalesOrder` connect `FactsScreen` to `ScanProductionDbContext`?**
-  _High betweenness centrality (0.031) - this node is a cross-community bridge._
+  _High betweenness centrality (0.030) - this node is a cross-community bridge._
 - **What connects `file-explorer`, `global-search`, `switcher` to the rest of the system?**
-  _7779 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _7804 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `local_database_helper.dart` be split into smaller, more focused modules?**
   _Cohesion score 0.006688963210702341 - nodes in this community are weakly interconnected._
 - **Should `devices_screen.dart` be split into smaller, more focused modules?**

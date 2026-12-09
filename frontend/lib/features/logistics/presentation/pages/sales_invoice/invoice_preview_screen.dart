@@ -64,12 +64,24 @@ class _InvoicePreviewScreenState extends State<InvoicePreviewScreen> {
   bool _isPrinting = false;
   bool _isGeneratingPreview = false;
   String? _qrCodeBase64;
+  Uint8List? _qrImageBytes;
   String? _fiscalIrn;
+
+  Uint8List? _decodeQrSafely(String? rawBase64) {
+    final trimmed = rawBase64?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    try {
+      return base64Decode(trimmed);
+    } catch (_) {
+      return null;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _qrCodeBase64 = widget.qrCodeBase64 ?? widget.creditNoteModel?.fiscalQrBase64;
+    _qrImageBytes = _decodeQrSafely(_qrCodeBase64);
     _fiscalIrn = widget.fiscalIrn ?? widget.creditNoteModel?.fiscalIrn;
     if (_qrCodeBase64 == null || _qrCodeBase64!.trim().isEmpty) {
       _loadFiscalDataFromDb();
@@ -85,8 +97,12 @@ class _InvoicePreviewScreenState extends State<InvoicePreviewScreen> {
         final qr = row['fiscalQrBase64']?.toString().trim();
         final irn = row['fiscalIrn']?.toString().trim();
         if ((qr != null && qr.isNotEmpty) || (irn != null && irn.isNotEmpty)) {
+          final decodedBytes = (qr != null && qr.isNotEmpty) ? _decodeQrSafely(qr) : null;
           setState(() {
-            if (qr != null && qr.isNotEmpty) _qrCodeBase64 = qr;
+            if (qr != null && qr.isNotEmpty) {
+              _qrCodeBase64 = qr;
+              _qrImageBytes = decodedBytes;
+            }
             if (irn != null && irn.isNotEmpty) _fiscalIrn = irn;
           });
         }
@@ -845,13 +861,13 @@ class _InvoicePreviewScreenState extends State<InvoicePreviewScreen> {
                           ),
                         ],
                       ),
-                      if (_qrCodeBase64 != null && _qrCodeBase64!.trim().isNotEmpty) ...[
+                      if (_qrImageBytes != null) ...[
                         const SizedBox(height: 12),
                         Container(
                           color: Colors.white,
                           padding: const EdgeInsets.all(6),
                           child: Image.memory(
-                            base64Decode(_qrCodeBase64!.trim()),
+                            _qrImageBytes!,
                             width: 140,
                             height: 140,
                             fit: BoxFit.contain,

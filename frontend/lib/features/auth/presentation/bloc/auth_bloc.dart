@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -24,6 +25,44 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   Timer? _inactivityTimer;
   Timer? _refreshTimer;
   DateTime? _lastActivityTime;
+  String? _cachedToken;
+  int? _cachedTokenExpSeconds;
+
+  void _cacheToken(String? token) {
+    _cachedToken = token;
+    _cachedTokenExpSeconds = null;
+    if (token == null || token.isEmpty || token.startsWith('OFFLINE_SESSION_')) {
+      return;
+    }
+    try {
+      final parts = token.split('.');
+      if (parts.length != 3) return;
+      final normalized = base64Url.normalize(parts[1]);
+      final payloadString = utf8.decode(base64Url.decode(normalized));
+      final payloadMap = jsonDecode(payloadString);
+      if (payloadMap is Map<String, dynamic> && payloadMap.containsKey('exp')) {
+        final exp = payloadMap['exp'];
+        final expInt = exp is int ? exp : int.tryParse(exp.toString());
+        if (expInt != null && expInt > 0) {
+          _cachedTokenExpSeconds = expInt;
+        }
+      }
+    } catch (_) {
+      // Ignore malformed tokens
+    }
+  }
+
+  bool _isCachedTokenValid() {
+    final token = _cachedToken;
+    if (token == null || token.isEmpty) return false;
+    if (token.startsWith('OFFLINE_SESSION_')) return true;
+    final exp = _cachedTokenExpSeconds;
+    if (exp != null) {
+      final currentSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      return currentSeconds < exp;
+    }
+    return !isTokenExpired(token);
+  }
 
   AuthBloc({
     required LoginUseCase loginUseCase,
@@ -75,16 +114,12 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     try {
       final user = await _loginUseCase.execute(event.username, event.password);
 
-      print('AuthBloc: Login successful for ${user.username}');
-      print('AuthBloc: Permissions received: ${user.permissions}');
+      debugPrint('AuthBloc: Login successful for ${user.username}');
+      debugPrint('AuthBloc: Permissions count: ${user.permissions.length}');
 
       _lastActivityTime = DateTime.now();
-      _startTimers();
       await _updateAuthTimer();
-
-      // Reconcile device identity & assigned lorry before navigating to HomeScreen
-      // so an immediate Data Sync sends the registered X-Device-Id UUID.
-      await _syncDeviceLocationOnLogin(user.siteCode ?? 'POD');
+      _startTimers();
 
       emit(
         Authenticated(
@@ -93,6 +128,9 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
           siteCode: user.siteCode,
         ),
       );
+
+      // Reconcile device identity & assigned lorry asynchronously so HomeScreen opens immediately.
+      unawaited(_syncDeviceLocationOnLogin(user.siteCode ?? 'POD'));
     } catch (e) {
       emit(AuthFailure(e.toString()));
     }
@@ -134,6 +172,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   ) async {
     _cancelAllTimers();
     _lastActivityTime = null;
+    _cacheToken(null);
     await _storageService.deleteAll();
     emit(Unauthenticated());
   }
@@ -147,33 +186,37 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     // 1. Inactivity check — has the user been completely idle for a full shift?
     if (_lastActivityTime != null &&
         DateTime.now().difference(_lastActivityTime!) >= AuthConfig.sessionTimeout) {
-      print('AuthBloc: User interacted after ${AuthConfig.sessionTimeout.inHours}h idle. Auto-logging out.');
+      debugPrint('AuthBloc: User interacted after ${AuthConfig.sessionTimeout.inHours}h idle. Auto-logging out.');
       add(LogoutRequested());
       return;
     }
 
-    // 2. JWT check — if online JWT is expired, attempt a silent refresh before forcing logout.
-    //    For offline sessions ('OFFLINE_SESSION_'), skip network refresh and keep the session active.
-    final token = await _storageService.getToken();
-    final isOfflineSession = token != null && token.startsWith('OFFLINE_SESSION_');
+    // 2. Fast-path in-memory JWT check (avoids Android Keystore IPC on every tap).
+    if (!_isCachedTokenValid()) {
+      final token = await _storageService.getToken();
+      _cacheToken(token);
+      final isOfflineSession = token != null && token.startsWith('OFFLINE_SESSION_');
 
-    if (!isOfflineSession && (token == null || token.isEmpty || isTokenExpired(token))) {
-      print('AuthBloc: JWT expired on interaction — attempting silent refresh.');
-      final success = await _authRepository.refreshToken();
-      if (!success) {
-        final offlineValid = await _authRepository.isOfflineSessionValid();
-        if (!offlineValid) {
-          print('AuthBloc: Silent refresh failed and offline session invalid. Logging out.');
-          add(LogoutRequested());
-          return;
+      if (!isOfflineSession && (token == null || token.isEmpty || isTokenExpired(token))) {
+        debugPrint('AuthBloc: JWT expired on interaction — attempting silent refresh.');
+        final success = await _authRepository.refreshToken();
+        if (!success) {
+          final offlineValid = await _authRepository.isOfflineSessionValid();
+          if (!offlineValid) {
+            debugPrint('AuthBloc: Silent refresh failed and offline session invalid. Logging out.');
+            add(LogoutRequested());
+            return;
+          }
+          final username = await _storageService.getUsername() ?? 'user';
+          final offlineToken = 'OFFLINE_SESSION_$username';
+          await _storageService.saveToken(offlineToken);
+          _cacheToken(offlineToken);
+          _cancelAllTimers();
+          _startInactivityTimer();
+          debugPrint('AuthBloc: Silent refresh offline. Transitioned to OFFLINE mode (valid for 7 days).');
+        } else {
+          await _updateAuthTimer();
         }
-        final username = await _storageService.getUsername() ?? 'user';
-        await _storageService.saveToken('OFFLINE_SESSION_$username');
-        _cancelAllTimers();
-        _startInactivityTimer();
-        print('AuthBloc: Silent refresh offline. Transitioned to OFFLINE mode (valid for 7 days).');
-      } else {
-        await _updateAuthTimer();
       }
     }
 
@@ -193,29 +236,32 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     // If the user has been away for longer than a full shift, log out.
     if (_lastActivityTime != null &&
         DateTime.now().difference(_lastActivityTime!) >= AuthConfig.sessionTimeout) {
-      print('AuthBloc: Session expired (${AuthConfig.sessionTimeout.inHours}h idle). Auto-logging out.');
+      debugPrint('AuthBloc: Session expired (${AuthConfig.sessionTimeout.inHours}h idle). Auto-logging out.');
       add(LogoutRequested());
       return;
     }
 
     // JWT may have expired while phone was locked — try a silent refresh if not an offline session.
     final token = await _storageService.getToken();
+    _cacheToken(token);
     final isOfflineSession = token != null && token.startsWith('OFFLINE_SESSION_');
 
     if (!isOfflineSession && (token == null || token.isEmpty || isTokenExpired(token))) {
-      print('AuthBloc: JWT expired on resume — attempting silent refresh.');
+      debugPrint('AuthBloc: JWT expired on resume — attempting silent refresh.');
       final success = await _authRepository.refreshToken();
       if (!success) {
         final offlineValid = await _authRepository.isOfflineSessionValid();
         if (!offlineValid) {
-          print('AuthBloc: Post-resume refresh failed and offline invalid. Logging out.');
+          debugPrint('AuthBloc: Post-resume refresh failed and offline invalid. Logging out.');
           add(LogoutRequested());
         } else {
           final username = await _storageService.getUsername() ?? 'user';
-          await _storageService.saveToken('OFFLINE_SESSION_$username');
+          final offlineToken = 'OFFLINE_SESSION_$username';
+          await _storageService.saveToken(offlineToken);
+          _cacheToken(offlineToken);
           _cancelAllTimers();
           _startInactivityTimer();
-          print('AuthBloc: Post-resume refresh offline. Transitioned to OFFLINE session.');
+          debugPrint('AuthBloc: Post-resume refresh offline. Transitioned to OFFLINE session.');
         }
       } else {
         await _updateAuthTimer();
@@ -244,9 +290,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     Emitter<AuthState> emit,
   ) async {
     if (state is! Authenticated) return;
-    final token = await _storageService.getToken();
+    final token = _cachedToken ?? await _storageService.getToken();
+    _cacheToken(token);
     if (token == null || token.startsWith('OFFLINE_SESSION_')) {
-      print('AuthBloc: Skipping token refresh for offline session.');
+      debugPrint('AuthBloc: Skipping token refresh for offline session.');
       return;
     }
     final success = await _authRepository.refreshToken();
@@ -256,12 +303,14 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       final offlineValid = await _authRepository.isOfflineSessionValid();
       if (offlineValid) {
         final username = await _storageService.getUsername() ?? 'user';
-        await _storageService.saveToken('OFFLINE_SESSION_$username');
+        final offlineToken = 'OFFLINE_SESSION_$username';
+        await _storageService.saveToken(offlineToken);
+        _cacheToken(offlineToken);
         _cancelAllTimers();
         _startInactivityTimer();
-        print('AuthBloc: Network unavailable for token refresh. Session safely converted to OFFLINE mode (valid for 7 days).');
+        debugPrint('AuthBloc: Network unavailable for token refresh. Session safely converted to OFFLINE mode (valid for 7 days).');
       } else {
-        print('AuthBloc: Token refresh failed and offline credentials expired. Logging out.');
+        debugPrint('AuthBloc: Token refresh failed and offline credentials expired. Logging out.');
         add(LogoutRequested());
       }
     }
@@ -282,7 +331,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   void _startInactivityTimer() {
     _inactivityTimer?.cancel();
     _inactivityTimer = Timer(AuthConfig.sessionTimeout, () {
-      print('AuthBloc: Inactivity timer expired (${AuthConfig.sessionTimeout.inHours}h). Auto-logging out.');
+      debugPrint('AuthBloc: Inactivity timer expired (${AuthConfig.sessionTimeout.inHours}h). Auto-logging out.');
       add(LogoutRequested());
     });
   }
@@ -298,7 +347,15 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     _inactivityTimer?.cancel();
     _refreshTimer?.cancel();
     _startInactivityTimer();
+    final cached = _cachedToken;
+    if (cached != null) {
+      if (!cached.startsWith('OFFLINE_SESSION_')) {
+        _startRefreshTimer();
+      }
+      return;
+    }
     _storageService.getToken().then((token) {
+      _cacheToken(token);
       if (token != null && !token.startsWith('OFFLINE_SESSION_')) {
         _startRefreshTimer();
       }
@@ -308,30 +365,20 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   Future<void> _updateAuthTimer() async {
     _authTimer?.cancel();
     final token = await _storageService.getToken();
+    _cacheToken(token);
     if (token == null || token.startsWith('OFFLINE_SESSION_')) return;
-    try {
-      final parts = token.split('.');
-      if (parts.length != 3) return;
-      final normalized = base64Url.normalize(parts[1]);
-      final payloadString = utf8.decode(base64Url.decode(normalized));
-      final payloadMap = jsonDecode(payloadString);
-      if (payloadMap is Map<String, dynamic> && payloadMap.containsKey('exp')) {
-        final exp = payloadMap['exp'];
-        final expInt = exp is int ? exp : int.tryParse(exp.toString()) ?? 0;
-        final currentSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-        final remainingSeconds = expInt - currentSeconds;
-        if (remainingSeconds > 0) {
-          _authTimer = Timer(Duration(seconds: remainingSeconds), () {
-            // JWT is about to expire — attempt a silent refresh before logging out
-            print('AuthBloc: JWT hard expiry reached. Attempting silent refresh.');
-            add(PerformTokenRefresh());
-          });
-        } else {
+    final expInt = _cachedTokenExpSeconds;
+    if (expInt != null) {
+      final currentSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final remainingSeconds = expInt - currentSeconds;
+      if (remainingSeconds > 0) {
+        _authTimer = Timer(Duration(seconds: remainingSeconds), () {
+          debugPrint('AuthBloc: JWT hard expiry reached. Attempting silent refresh.');
           add(PerformTokenRefresh());
-        }
+        });
+      } else {
+        add(PerformTokenRefresh());
       }
-    } catch (e) {
-      // Ignore malformed tokens
     }
   }
 
@@ -345,7 +392,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         );
       }
     } catch (e) {
-      print('AuthBloc: Device location sync error (offline fallback used): $e');
+      debugPrint('AuthBloc: Device location sync error (offline fallback used): $e');
     }
   }
 }

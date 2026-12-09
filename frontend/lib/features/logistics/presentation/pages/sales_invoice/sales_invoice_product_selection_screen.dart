@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../../../core/widgets/industrial_module_layout.dart';
@@ -14,6 +15,8 @@ import '../../bloc/sales_invoice_cart_cubit.dart';
 import '../../bloc/sales_invoice_bloc.dart';
 import '../../bloc/sales_invoice_event.dart';
 import '../../bloc/sales_invoice_state.dart';
+import '../../bloc/sales_invoice_sync_bloc.dart';
+import '../../bloc/sales_invoice_sync_state.dart';
 import 'add_item_detail_screen.dart';
 import 'order_summary_screen.dart';
 import 'package:enterprise_auth_mobile/features/logistics/presentation/widgets/industrial_numeric_keypad.dart';
@@ -46,12 +49,11 @@ class _SalesInvoiceProductSelectionScreenState
   bool _isInit = false;
   SharedPreferences? _prefs;
 
+  List<SalesInvoiceProductModel> _allLorryProducts = [];
   List<SalesInvoiceProductModel> _products = [];
   bool _isLoading = false;
-  bool _hasMore = true;
-  int _offset = 0;
-  final int _limit = 20;
   final ScrollController _scrollController = ScrollController();
+  int _fetchGeneration = 0;
   
   bool _isProcessingScan = false;
 
@@ -137,7 +139,7 @@ class _SalesInvoiceProductSelectionScreenState
         );
         if (mounted) {
           _searchController.clear();
-          _resetAndFetch();
+          _applyInMemoryFilter();
           Future.delayed(const Duration(milliseconds: 150), _focusSearchField);
         }
       }
@@ -170,7 +172,6 @@ class _SalesInvoiceProductSelectionScreenState
   @override
   void initState() {
     super.initState();
-    _scrollController.addListener(_onScroll);
   }
 
   void _focusSearchField() {
@@ -209,13 +210,6 @@ class _SalesInvoiceProductSelectionScreenState
     }
   }
 
-  void _onScroll() {
-    if (_scrollController.position.pixels >=
-        _scrollController.position.maxScrollExtent - 200) {
-      _loadMoreProducts();
-    }
-  }
-
   @override
   void dispose() {
     _scrollController.dispose();
@@ -227,9 +221,9 @@ class _SalesInvoiceProductSelectionScreenState
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _repository = SalesInvoiceProductRepository(context.read<NetworkService>());
     if (!_isInit) {
       _isInit = true;
+      _repository = SalesInvoiceProductRepository(context.read<NetworkService>());
       _initData();
     }
     if (!_hasAutofocused) {
@@ -273,7 +267,7 @@ class _SalesInvoiceProductSelectionScreenState
         _selectedWarehouse = scope.isAssigned ? scope.lorryCode : null;
       });
     }
-    _resetAndFetch();
+    await _loadLorryCatalog(scopeOverride: scope);
   }
 
   void _savePrefs() {
@@ -284,47 +278,61 @@ class _SalesInvoiceProductSelectionScreenState
     }
   }
 
-  void _resetAndFetch() {
-    _savePrefs();
-    setState(() {
-      _products.clear();
-      _offset = 0;
-      _hasMore = true;
-    });
-    _loadMoreProducts();
-  }
-
-  Future<void> _loadMoreProducts() async {
-    if (_isLoading || !_hasMore) return;
-    setState(() {
-      _isLoading = true;
-    });
-
+  Future<void> _loadLorryCatalog({AssignedLorryScope? scopeOverride}) async {
+    final int gen = ++_fetchGeneration;
+    if (mounted) {
+      setState(() => _isLoading = true);
+    }
     try {
-      final newProducts = await _repository.getSalesInvoiceProducts(
-        warehouse: _selectedWarehouse,
+      final scope = scopeOverride ??
+          _lorryScope ??
+          await _repository.resolveAssignedLorryScope(siteCode: widget.siteCode);
+      final catalog = await _repository.getAllLorryProducts(
         siteCode: widget.siteCode,
-        query: _searchController.text.trim().toLowerCase(),
-        stockFilter: _stockFilter,
-        stockStatus: _statusFilter,
-        limit: _limit,
-        offset: _offset,
+        scopeOverride: scope,
       );
-
-      setState(() {
-        _offset += newProducts.length;
-        _products.addAll(newProducts);
-        if (newProducts.length < _limit) {
-          _hasMore = false;
-        }
-        _isLoading = false;
-      });
+      if (!mounted || gen != _fetchGeneration) return;
+      _lorryScope = scope;
+      _allLorryProducts = catalog;
+      _applyInMemoryFilter(savePrefs: false);
     } catch (e) {
-      setState(() {
-        _isLoading = false;
-      });
+      if (!mounted || gen != _fetchGeneration) return;
+      setState(() => _isLoading = false);
       debugPrint('Error loading products: $e');
       _showErrorDialog('Error Loading Products', 'Failed to load products: ${e.toString()}');
+    }
+  }
+
+  void _applyInMemoryFilter({bool savePrefs = true}) {
+    if (savePrefs) _savePrefs();
+    final q = _searchController.text.trim().toLowerCase();
+    final statusFilter = _statusFilter.trim().toUpperCase();
+    final stockFilter = _stockFilter;
+
+    final List<SalesInvoiceProductModel> filtered = [];
+    for (final p in _allLorryProducts) {
+      if (statusFilter.isNotEmpty && statusFilter != 'ALL') {
+        final code = StockStatus.fromCode(p.stockStatus).code;
+        if (code != statusFilter) continue;
+      }
+      if (stockFilter == 'in stock' && p.stockQty <= 0) continue;
+      if (stockFilter == 'out of stock' && p.stockQty > 0) continue;
+      if (q.isNotEmpty) {
+        final matchesName = p.name.toLowerCase().contains(q);
+        final matchesSku = p.sku.toLowerCase().contains(q);
+        final matchesBarcode = p.barcode.isNotEmpty && p.barcode.toLowerCase().contains(q);
+        if (!matchesName && !matchesSku && !matchesBarcode) continue;
+      }
+      filtered.add(p);
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _products = filtered;
+      _isLoading = false;
+    });
+    if (_scrollController.hasClients && _scrollController.offset > 0) {
+      _scrollController.jumpTo(0);
     }
   }
 
@@ -378,10 +386,30 @@ class _SalesInvoiceProductSelectionScreenState
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final salesState = context.watch<SalesInvoiceBloc>().state;
-    final hasOrderItems =
-        salesState is SalesInvoiceLoaded && salesState.cartItems.isNotEmpty;
+    final cartItems = salesState is SalesInvoiceLoaded ? salesState.cartItems : const <CartItem>[];
+    final isReturnMode =
+        salesState is SalesInvoiceLoaded && salesState.config.isReturnOrCreditNote;
+    final hasOrderItems = cartItems.isNotEmpty;
 
-    return PopScope(
+    // Pre-index cart quantities by SKU|STATUS once per build (O(M) instead of O(N*M) per card)
+    final Map<String, ({double qty, CartItem? existing, int? index})> cartIndex = {};
+    for (int i = 0; i < cartItems.length; i++) {
+      final item = cartItems[i];
+      final key = '${item.product.sku}|${StockStatus.fromCode(item.stockStatus).code}';
+      final prev = cartIndex[key];
+      final double newQty = (prev?.qty ?? 0.0) + item.quantity;
+      final CartItem? existing = prev?.existing ?? (!item.isFoc ? item : null);
+      final int? idx = prev?.index ?? (!item.isFoc ? i : null);
+      cartIndex[key] = (qty: newQty, existing: existing, index: idx);
+    }
+
+    return BlocListener<SalesInvoiceSyncBloc, SalesInvoiceSyncState>(
+      listener: (context, syncState) {
+        if (syncState is SalesInvoiceSyncSuccess) {
+          _loadLorryCatalog();
+        }
+      },
+      child: PopScope(
       canPop: _allowProgrammaticPop || (!hasOrderItems && !_isKeypadExpanded),
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
@@ -427,9 +455,9 @@ class _SalesInvoiceProductSelectionScreenState
                       : (isDark ? Colors.white54 : Colors.black45),
                 ),
               ),
-              onApply: _resetAndFetch,
+              onApply: _applyInMemoryFilter,
               searchController: _searchController,
-              onSearchChanged: (val) => _resetAndFetch(),
+              onSearchChanged: (val) => _applyInMemoryFilter(),
             hasActiveFilters:
                 _statusFilter != 'ALL' || _stockFilter != 'all',
             onReset: () {
@@ -438,7 +466,7 @@ class _SalesInvoiceProductSelectionScreenState
                 _stockFilter = 'all';
                 _statusFilter = 'ALL';
               });
-              _resetAndFetch();
+              _applyInMemoryFilter();
             },
             filterBuilder: (context, setModalState) {
               final scope = _lorryScope;
@@ -632,6 +660,7 @@ class _SalesInvoiceProductSelectionScreenState
                           ),
                         );
                         if (mounted) {
+                          _loadLorryCatalog();
                           Future.delayed(const Duration(milliseconds: 150), _focusSearchField);
                         }
                       },
@@ -680,20 +709,18 @@ class _SalesInvoiceProductSelectionScreenState
                 : ListView.separated(
                     controller: _scrollController,
                     padding: const EdgeInsets.all(8),
-                    itemCount: _products.length + (_hasMore ? 1 : 0),
+                    itemCount: _products.length,
                     separatorBuilder: (context, index) =>
                         const SizedBox(height: 8),
                     itemBuilder: (context, index) {
-                      if (index == _products.length) {
-                        return const Center(
-                          child: Padding(
-                            padding: EdgeInsets.all(16.0),
-                            child: CircularProgressIndicator(),
-                          ),
-                        );
-                      }
                       final product = _products[index];
-                      return _buildProductCard(context, product, isDark);
+                      return _buildProductCard(
+                        context,
+                        product,
+                        isDark,
+                        cartIndex: cartIndex,
+                        isReturnMode: isReturnMode,
+                      );
                     },
                   ),
           ),
@@ -712,11 +739,11 @@ class _SalesInvoiceProductSelectionScreenState
                   text: newText,
                   selection: TextSelection.collapsed(offset: newText.length),
                 );
-                _resetAndFetch();
+                _applyInMemoryFilter();
               },
               onClear: () {
                 _searchController.clear();
-                _resetAndFetch();
+                _applyInMemoryFilter();
               },
               onBackspace: () {
                 if (_searchController.text.isNotEmpty) {
@@ -728,12 +755,13 @@ class _SalesInvoiceProductSelectionScreenState
                     text: newText,
                     selection: TextSelection.collapsed(offset: newText.length),
                   );
-                  _resetAndFetch();
+                  _applyInMemoryFilter();
                 }
               },
             ),
         ],
       ),
+    ),
     ),
   );
 }
@@ -741,30 +769,18 @@ class _SalesInvoiceProductSelectionScreenState
   Widget _buildProductCard(
     BuildContext context,
     SalesInvoiceProductModel product,
-    bool isDark,
-  ) {
-    final state = context.watch<SalesInvoiceBloc>().state;
-    final cartItems = state is SalesInvoiceLoaded ? state.cartItems : <CartItem>[];
-    final isReturnMode =
-        state is SalesInvoiceLoaded && state.config.isReturnOrCreditNote;
+    bool isDark, {
+    required Map<String, ({double qty, CartItem? existing, int? index})> cartIndex,
+    required bool isReturnMode,
+  }) {
     final parsedStatus = StockStatus.fromCode(product.stockStatus);
     final productStatusCode = parsedStatus.code;
     final isSellable = parsedStatus.isSellable || isReturnMode;
 
-    double cartQty = 0;
-    CartItem? existingItem;
-    int? editingIndex;
-    for (int i = 0; i < cartItems.length; i++) {
-      final item = cartItems[i];
-      if (item.product.sku == product.sku &&
-          StockStatus.fromCode(item.stockStatus).code == productStatusCode) {
-        cartQty += item.quantity;
-        if (!item.isFoc) {
-          existingItem = item;
-          editingIndex = i;
-        }
-      }
-    }
+    final cartEntry = cartIndex['${product.sku}|$productStatusCode'];
+    final double cartQty = cartEntry?.qty ?? 0.0;
+    final CartItem? existingItem = cartEntry?.existing;
+    final int? editingIndex = cartEntry?.index;
 
     final actualStock = product.stockQty - cartQty;
     final isInStock = actualStock > 0;
@@ -792,7 +808,7 @@ class _SalesInvoiceProductSelectionScreenState
         );
         if (mounted) {
           _searchController.clear();
-          _resetAndFetch();
+          _applyInMemoryFilter();
           Future.delayed(const Duration(milliseconds: 150), _focusSearchField);
         }
       },
@@ -803,18 +819,9 @@ class _SalesInvoiceProductSelectionScreenState
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color: isSellable
-                ? Colors.grey.withValues(alpha: 0.2)
+                ? Colors.grey.withValues(alpha: 0.25)
                 : statusColor.withValues(alpha: 0.45),
           ),
-          boxShadow: isDark
-              ? []
-              : [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.02),
-                    blurRadius: 4,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
         ),
         padding: const EdgeInsets.all(10),
         child: Column(

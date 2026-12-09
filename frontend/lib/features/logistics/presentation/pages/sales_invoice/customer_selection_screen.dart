@@ -46,7 +46,8 @@ class _CustomerSelectionScreenState extends State<CustomerSelectionScreen> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   Timer? _debounceTimer;
-  bool _hasAutofocused = false;
+  String _lastSearchQuery = '';
+  int _fetchGeneration = 0;
 
   List<Map<String, dynamic>> _customers = [];
   bool _isLoading = false;
@@ -76,38 +77,6 @@ class _CustomerSelectionScreenState extends State<CustomerSelectionScreen> {
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!_hasAutofocused) {
-      _hasAutofocused = true;
-      final route = ModalRoute.of(context);
-      if (route != null && route.animation != null) {
-        if (route.animation!.isCompleted) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _focusSearchField();
-          });
-        } else {
-          route.animation!.addStatusListener((status) {
-            if (status == AnimationStatus.completed && mounted) {
-              _focusSearchField();
-            }
-          });
-        }
-      } else {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _focusSearchField();
-        });
-      }
-    }
-  }
-
-  void _focusSearchField() {
-    if (!mounted) return;
-    FocusScope.of(context).requestFocus(_searchFocusNode);
-    SystemChannels.textInput.invokeMethod('TextInput.show');
-  }
-
-  @override
   void dispose() {
     _debounceTimer?.cancel();
     _scrollController.dispose();
@@ -117,8 +86,11 @@ class _CustomerSelectionScreenState extends State<CustomerSelectionScreen> {
   }
 
   void _onSearchChanged() {
+    final trimmed = _searchController.text.trim();
+    if (trimmed == _lastSearchQuery) return;
+    _lastSearchQuery = trimmed;
     if (_debounceTimer?.isActive ?? false) _debounceTimer!.cancel();
-    _debounceTimer = Timer(const Duration(milliseconds: 300), () {
+    _debounceTimer = Timer(const Duration(milliseconds: 180), () {
       if (mounted) {
         _fetchCustomers();
       }
@@ -136,6 +108,7 @@ class _CustomerSelectionScreenState extends State<CustomerSelectionScreen> {
   }
 
   Future<void> _fetchCustomers() async {
+    final gen = ++_fetchGeneration;
     setState(() {
       _isLoading = true;
       _currentOffset = 0;
@@ -151,12 +124,14 @@ class _CustomerSelectionScreenState extends State<CustomerSelectionScreen> {
         paymentTermFilters: _selectedPaymentTerm != null ? [_selectedPaymentTerm!] : null,
       );
 
+      if (!mounted || gen != _fetchGeneration) return;
       setState(() {
         _customers = List.from(results);
         _hasMore = results.length == _limit;
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted || gen != _fetchGeneration) return;
       setState(() {
         _isLoading = false;
       });
@@ -166,6 +141,7 @@ class _CustomerSelectionScreenState extends State<CustomerSelectionScreen> {
 
   Future<void> _fetchMoreCustomers() async {
     if (_isLoadingMore || !_hasMore) return;
+    final gen = _fetchGeneration;
 
     setState(() {
       _isLoadingMore = true;
@@ -181,6 +157,7 @@ class _CustomerSelectionScreenState extends State<CustomerSelectionScreen> {
         paymentTermFilters: _selectedPaymentTerm != null ? [_selectedPaymentTerm!] : null,
       );
 
+      if (!mounted || gen != _fetchGeneration) return;
       setState(() {
         _customers.addAll(results);
         _currentOffset = nextOffset;
@@ -188,6 +165,7 @@ class _CustomerSelectionScreenState extends State<CustomerSelectionScreen> {
         _isLoadingMore = false;
       });
     } catch (e) {
+      if (!mounted || gen != _fetchGeneration) return;
       setState(() {
         _isLoadingMore = false;
       });
@@ -367,7 +345,7 @@ class _CustomerSelectionScreenState extends State<CustomerSelectionScreen> {
       body: Column(
         children: [
           StandardFilter(
-            autofocus: true,
+            autofocus: false,
             focusNode: _searchFocusNode,
             onApply: _fetchCustomers,
             searchController: _searchController,
@@ -375,6 +353,7 @@ class _CustomerSelectionScreenState extends State<CustomerSelectionScreen> {
             onSearchChanged: (_) {}, // Debounce is handled by _searchController listener
             hasActiveFilters: _selectedStatus != 'All' || _selectedPaymentTerm != null,
             onReset: () {
+              _lastSearchQuery = '';
               setState(() {
                 _selectedStatus = 'All';
                 _selectedPaymentTerm = null;
@@ -425,8 +404,10 @@ class _CustomerSelectionScreenState extends State<CustomerSelectionScreen> {
               );
             },
           ),
+          if (_isLoading && _customers.isNotEmpty)
+            const LinearProgressIndicator(minHeight: 2),
           Expanded(
-            child: _isLoading
+            child: _isLoading && _customers.isEmpty
                 ? const Center(child: CircularProgressIndicator())
                 : _customers.isEmpty
                     ? const Center(child: Text('No customers found'))

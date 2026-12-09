@@ -64,9 +64,16 @@ class _CustomerHubScreenState extends State<CustomerHubScreen> {
     setState(() => _isLoading = true);
     try {
       final code = _customerCode;
-      
-      // 1. Fetch fresh customer data if available in DB
-      final refreshedCust = await LocalDatabaseHelper.instance.getSalesInvoiceCustomerByCode(code);
+
+      // Run all 4 local SQLite reads concurrently instead of sequentially during route entry
+      final results = await Future.wait<dynamic>([
+        LocalDatabaseHelper.instance.getSalesInvoiceCustomerByCode(code),
+        LocalDatabaseHelper.instance.getUnsyncedPaymentsSum(code),
+        LocalDatabaseHelper.instance.getUnsyncedCreditInvoicesSum(code),
+        LocalDatabaseHelper.instance.getOpenInvoices(customerNo: code),
+      ]);
+
+      final refreshedCust = results[0] as Map<String, dynamic>?;
       if (refreshedCust != null) {
         _customer = Map<String, dynamic>.from(refreshedCust);
       }
@@ -77,9 +84,8 @@ class _CustomerHubScreenState extends State<CustomerHubScreen> {
       final rawOutstanding = _customer['outstandingBalance']?.toString() ?? '0';
       final baseOutstanding = double.tryParse(rawOutstanding) ?? 0.0;
 
-      // 2. Dynamic Real-time Calculations
-      final unsyncedPayments = await LocalDatabaseHelper.instance.getUnsyncedPaymentsSum(code);
-      final unsyncedInvoices = await LocalDatabaseHelper.instance.getUnsyncedCreditInvoicesSum(code);
+      final unsyncedPayments = results[1] as double;
+      final unsyncedInvoices = results[2] as double;
 
       _effectiveOutstanding = baseOutstanding - unsyncedPayments + unsyncedInvoices;
       if (_effectiveOutstanding < 0 && _effectiveOutstanding > -0.01) {
@@ -92,8 +98,7 @@ class _CustomerHubScreenState extends State<CustomerHubScreen> {
         _availableCredit = 0.0;
       }
 
-      // 3. Open Invoices Stats
-      final openDocs = await LocalDatabaseHelper.instance.getOpenInvoices(customerNo: code);
+      final openDocs = results[3] as List<Map<String, dynamic>>;
       final activeOpen = openDocs.where((d) => (d['isPaid'] ?? 0) == 0).toList();
       _openInvoicesCount = activeOpen.length;
       _openInvoicesSum = activeOpen.fold(0.0, (acc, d) {

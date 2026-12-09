@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:enterprise_auth_mobile/core/app_theme.dart';
@@ -49,12 +50,23 @@ import 'package:enterprise_auth_mobile/features/logistics/presentation/widgets/s
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
-  // Initialize core services
-  AudioService.instance;
-  await PrinterService.instance.init();
-  await DeviceInfoService.instance.init();
-  await HardwareScannerService().init(); // Warm up Zebra and Sunmi scanners globally
+
+  // Silence debugPrint overhead in production release builds
+  if (kReleaseMode) {
+    debugPrint = (String? message, {int? wrapWidth}) {};
+  }
+
+  // Cap Flutter's image cache for 3 GB RAM tablets (default is 100 MB / 1000 images)
+  PaintingBinding.instance.imageCache.maximumSize = 50;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 25 << 20;
+
+  // Initialize core services concurrently to shorten cold start
+  // Note: AudioService initializes lazily on first scan sound to save boot RAM.
+  await Future.wait([
+    PrinterService.instance.init(),
+    DeviceInfoService.instance.init(),
+    HardwareScannerService().init(), // Warm up Zebra and Sunmi scanners globally
+  ]);
   
   runApp(const MyApp());
 }
@@ -254,35 +266,38 @@ class _MyAppState extends State<MyApp> {
                                 ? const TextScaler.linear(0.85)
                                 : TextScaler.noScaling,
                           ),
-                          child: BlocBuilder<SyncBloc, SyncState>(
-                            builder: (context, syncState) {
-                              return BlocBuilder<ManufacturingBloc, ManufacturingState>(
-                                builder: (context, mfgState) {
-                                  return BlocBuilder<SalesInvoiceSyncBloc, SalesInvoiceSyncState>(
-                                    builder: (context, salesSyncState) {
-                                      final bool isAnySyncLocked =
-                                          syncState is SyncInProgress ||
-                                          (mfgState is ManufacturingSyncProgress &&
-                                              (mfgState.phase == SyncPhase.pushing ||
-                                                  mfgState.phase == SyncPhase.pulling)) ||
-                                          salesSyncState is SalesInvoiceSyncInProgress ||
-                                          salesSyncState is SalesInvoiceCustomerSyncInProgress;
-
-                                      HardwareScannerService().isLocked = isAnySyncLocked;
-
-                                      return Stack(
-                                        children: [
-                                          AbsorbPointer(
-                                            absorbing: isAnySyncLocked,
-                                            child: child!,
-                                          ),
-                                          const SyncOverlay(),
-                                          const SalesInvoiceSyncOverlay(),
-                                        ],
-                                      );
-                                    },
-                                  );
+                          child: Builder(
+                            builder: (context) {
+                              final bool isSyncLocked = context.select<SyncBloc, bool>(
+                                (b) => b.state is SyncInProgress,
+                              );
+                              final bool isMfgLocked = context.select<ManufacturingBloc, bool>(
+                                (b) {
+                                  final s = b.state;
+                                  return s is ManufacturingSyncProgress &&
+                                      (s.phase == SyncPhase.pushing ||
+                                          s.phase == SyncPhase.pulling);
                                 },
+                              );
+                              final bool isSalesSyncLocked = context.select<SalesInvoiceSyncBloc, bool>(
+                                (b) =>
+                                    b.state is SalesInvoiceSyncInProgress ||
+                                    b.state is SalesInvoiceCustomerSyncInProgress,
+                              );
+                              final bool isAnySyncLocked =
+                                  isSyncLocked || isMfgLocked || isSalesSyncLocked;
+
+                              HardwareScannerService().isLocked = isAnySyncLocked;
+
+                              return Stack(
+                                children: [
+                                  AbsorbPointer(
+                                    absorbing: isAnySyncLocked,
+                                    child: child!,
+                                  ),
+                                  const SyncOverlay(),
+                                  const SalesInvoiceSyncOverlay(),
+                                ],
                               );
                             },
                           ),

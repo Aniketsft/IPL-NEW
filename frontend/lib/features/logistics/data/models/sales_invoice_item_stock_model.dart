@@ -70,21 +70,22 @@ class SalesInvoiceItemStockModel {
   }
 
   factory SalesInvoiceItemStockModel.fromJson(Map<String, dynamic> json) {
+    final rawStatus = (json['stockStatus'] ?? 'A').toString().trim().toUpperCase();
     return SalesInvoiceItemStockModel(
-      itemCode: (json['itemCode'] ?? '').toString(),
+      itemCode: (json['itemCode'] ?? '').toString().trim(),
       itemName: (json['itemName'] ?? '').toString(),
-      lotNumber: (json['lotNumber'] ?? '').toString(),
-      warehouse: (json['warehouse'] ?? '').toString(),
+      lotNumber: (json['lotNumber'] ?? '').toString().trim(),
+      warehouse: (json['warehouse'] ?? '').toString().trim().toUpperCase(),
       warehouseName: (json['warehouseName'] ?? '').toString(),
-      location: (json['location'] ?? '').toString(),
+      location: (json['location'] ?? '').toString().trim().toUpperCase(),
       locationType: (json['locationType'] ?? '').toString(),
       totalQty: (json['totalQty'] as num?)?.toDouble() ?? 0.0,
       taxLevel: (json['taxLevel'] ?? '').toString(),
       cce0: (json['cce0'] ?? '').toString(),
       salesUnit: (json['salesUnit'] ?? json['unit'] ?? '').toString(),
       barcode: (json['barcode'] ?? '').toString(),
-      siteCode: (json['siteCode'] ?? '').toString(),
-      stockStatus: (json['stockStatus'] ?? 'A').toString().trim().toUpperCase(),
+      siteCode: (json['siteCode'] ?? '').toString().trim().toUpperCase(),
+      stockStatus: rawStatus.isNotEmpty ? rawStatus : 'A',
     );
   }
 
@@ -109,21 +110,22 @@ class SalesInvoiceItemStockModel {
   }
 
   Map<String, dynamic> toSqlMap(String deviceId) {
+    final normStatus = stockStatus.trim().toUpperCase();
     return {
-      'itemCode': itemCode,
+      'itemCode': itemCode.trim(),
       'itemName': itemName,
-      'lotNumber': lotNumber,
-      'warehouse': warehouse,
+      'lotNumber': lotNumber.trim(),
+      'warehouse': warehouse.trim().toUpperCase(),
       'warehouseName': warehouseName,
-      'location': location,
+      'location': location.trim().toUpperCase(),
       'locationType': locationType,
       'totalQty': totalQty,
       'taxLevel': taxLevel,
       'cce0': cce0,
       'salesUnit': salesUnit,
       'barcode': barcode,
-      'siteCode': siteCode,
-      'stockStatus': stockStatus.isNotEmpty ? stockStatus : 'A',
+      'siteCode': siteCode.trim().toUpperCase(),
+      'stockStatus': normStatus.isNotEmpty ? normStatus : 'A',
       'isSynced': isSynced,
       'createdAt': DateTime.now().toIso8601String(),
       'updatedAt': DateTime.now().toIso8601String(),
