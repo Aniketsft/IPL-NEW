@@ -1,5 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:enterprise_auth_mobile/core/secure_storage_service.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter/foundation.dart';
@@ -370,14 +373,143 @@ class LocalDatabaseHelper {
     } catch (_) {}
   }
 
+  static const List<int> _sqlitePlaintextHeader = <int>[
+    0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66, // "SQLite f"
+    0x6f, 0x72, 0x6d, 0x61, 0x74, 0x20, 0x33, 0x00, // "ormat 3\0"
+  ];
+
+  bool _isPlaintextSqliteFile(File file) {
+    if (!file.existsSync()) return false;
+    final length = file.lengthSync();
+    if (length < _sqlitePlaintextHeader.length) return false;
+    final raf = file.openSync(mode: FileMode.read);
+    try {
+      final header = raf.readSync(_sqlitePlaintextHeader.length);
+      if (header.length < _sqlitePlaintextHeader.length) return false;
+      for (var i = 0; i < _sqlitePlaintextHeader.length; i++) {
+        if (header[i] != _sqlitePlaintextHeader[i]) return false;
+      }
+      return true;
+    } finally {
+      raf.closeSync();
+    }
+  }
+
+  /// Transparently migrates an existing unencrypted SQLite database to
+  /// AES-256 SQLCipher in place, preserving all tables, rows, and PRAGMA user_version.
+  /// Returns the backup file if a migration occurred so the caller can delete it
+  /// only after verifying the encrypted database opens cleanly.
+  Future<File?> _migratePlaintextToEncrypted(String path, String dbKey) async {
+    final dbFile = File(path);
+    final backupFile = File('$path.bak');
+
+    // Crash recovery: if a previous migration failed mid-swap, restore backup first.
+    if (!dbFile.existsSync() && backupFile.existsSync()) {
+      backupFile.renameSync(path);
+    }
+
+    if (!_isPlaintextSqliteFile(dbFile)) {
+      return null;
+    }
+
+    debugPrint('LocalDatabaseHelper: Detected unencrypted InnodisApp.db — migrating to AES-256 (SQLCipher)...');
+    final encryptedTempPath = '$path.encrypted_tmp';
+    final tempFile = File(encryptedTempPath);
+    if (tempFile.existsSync()) {
+      tempFile.deleteSync();
+    }
+    for (final suffix in ['-wal', '-shm', '-journal']) {
+      final tf = File('$encryptedTempPath$suffix');
+      if (tf.existsSync()) tf.deleteSync();
+    }
+
+    Database? plainDb;
+    try {
+      plainDb = await openDatabase(path);
+      try {
+        await plainDb.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+      } catch (_) {}
+
+      final versionRows = await plainDb.rawQuery('PRAGMA user_version');
+      final existingVersion = (versionRows.isNotEmpty
+              ? (versionRows.first.values.first as num?)?.toInt()
+              : null) ??
+          0;
+
+      final escapedTempPath = encryptedTempPath.replaceAll("'", "''");
+      final escapedKey = dbKey.replaceAll("'", "''");
+
+      await plainDb.execute("ATTACH DATABASE '$escapedTempPath' AS encrypted KEY '$escapedKey'");
+      await plainDb.rawQuery("SELECT sqlcipher_export('encrypted')");
+      if (existingVersion > 0) {
+        await plainDb.execute('PRAGMA encrypted.user_version = $existingVersion');
+      }
+      await plainDb.execute('DETACH DATABASE encrypted');
+      await plainDb.close();
+      plainDb = null;
+
+      // Remove stale plaintext WAL/SHM/journal files before swapping
+      for (final suffix in ['-wal', '-shm', '-journal']) {
+        final f = File('$path$suffix');
+        if (f.existsSync()) f.deleteSync();
+        final tf = File('$encryptedTempPath$suffix');
+        if (tf.existsSync()) tf.deleteSync();
+      }
+
+      if (backupFile.existsSync()) {
+        backupFile.deleteSync();
+      }
+      dbFile.renameSync(backupFile.path);
+      tempFile.renameSync(path);
+
+      debugPrint('LocalDatabaseHelper: Plaintext-to-AES-256 SQLCipher migration complete (schema v$existingVersion).');
+      return backupFile;
+    } catch (e) {
+      debugPrint('LocalDatabaseHelper: Plaintext-to-SQLCipher migration error: $e');
+      try {
+        await plainDb?.close();
+      } catch (_) {}
+      if (tempFile.existsSync()) {
+        try {
+          tempFile.deleteSync();
+        } catch (_) {}
+      }
+      rethrow;
+    }
+  }
+
   Future<Database> _initDatabase() async {
     final documentsDirectory = await getApplicationDocumentsDirectory();
     final path = join(documentsDirectory.path, _databaseName);
+    final dbKey = await SecureStorageService().getOrCreateDatabaseKey();
 
     _database = await openDatabase(
       path,
       version: _databaseVersion,
       onConfigure: (db) async {
+    final migrationBackup = await _migratePlaintextToEncrypted(path, dbKey);
+
+    try {
+      _database = await openDatabase(
+        path,
+        password: dbKey,
+        version: _databaseVersion,
+        onConfigure: (db) async {
+          try {
+            await db.rawQuery('PRAGMA journal_mode = WAL');
+            await db.rawQuery('PRAGMA synchronous = NORMAL');
+            await db.rawQuery('PRAGMA temp_store = MEMORY');
+            await db.rawQuery('PRAGMA cache_size = -4000');
+          } catch (e) {
+            debugPrint('LocalDatabaseHelper: SQLite WAL/PRAGMA config warning: $e');
+          }
+        },
+        onCreate: _onCreate,
+        onUpgrade: _onUpgrade,
+      );
+    } catch (e) {
+      // Roll back swap if encrypted DB failed to verify right after migration
+      if (migrationBackup != null && migrationBackup.existsSync()) {
         try {
           await db.rawQuery('PRAGMA journal_mode = WAL');
           await db.rawQuery('PRAGMA synchronous = NORMAL');
@@ -390,6 +522,24 @@ class LocalDatabaseHelper {
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
+          final broken = File(path);
+          if (broken.existsSync()) broken.deleteSync();
+          migrationBackup.renameSync(path);
+        } catch (_) {}
+      }
+      rethrow;
+    }
+
+    // Encrypted DB verified open — securely remove temporary plaintext backup
+    if (migrationBackup != null && migrationBackup.existsSync()) {
+      try {
+        migrationBackup.deleteSync();
+      } catch (_) {}
+    }
+
+    if (kDebugMode) {
+      debugPrint('LocalDatabaseHelper: Opened InnodisApp.db with AES-256 (SQLCipher).');
+    }
 
     // Run one-time schema healing & seed checks only when DB version changes
     // instead of executing ~90 sequential PRAGMA/DDL/UPDATE round-trips on every cold launch.

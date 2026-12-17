@@ -1,7 +1,9 @@
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:enterprise_auth_mobile/core/app_theme.dart';
+import 'package:enterprise_auth_mobile/core/config/api_config.dart';
 import 'package:enterprise_auth_mobile/core/secure_storage_service.dart';
 import 'package:enterprise_auth_mobile/core/theme_cubit.dart';
 import 'package:enterprise_auth_mobile/features/auth/presentation/bloc/auth_bloc.dart';
@@ -48,8 +50,27 @@ import 'package:enterprise_auth_mobile/features/logistics/presentation/bloc/sale
 import 'package:enterprise_auth_mobile/features/logistics/presentation/widgets/sync_overlay.dart';
 import 'package:enterprise_auth_mobile/features/logistics/presentation/widgets/sales_invoice_sync_overlay.dart';
 
+/// Debug-only HTTP override so local PC HTTPS dev certificates (ASP.NET Core dev-certs)
+/// are trusted across both `Dio` and `package:http` clients during local development.
+/// Never installed in release builds, where full CA TLS verification is enforced.
+class _DevHttpOverrides extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    final client = super.createHttpClient(context);
+    client.badCertificateCallback =
+        (X509Certificate cert, String host, int port) =>
+            ApiConfig.isAllowedDevHost(host);
+    return client;
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Allow local PC self-signed HTTPS certificate strictly in debug mode
+  if (kDebugMode && !kIsWeb) {
+    HttpOverrides.global = _DevHttpOverrides();
+  }
 
   // Silence debugPrint overhead in production release builds
   if (kReleaseMode) {

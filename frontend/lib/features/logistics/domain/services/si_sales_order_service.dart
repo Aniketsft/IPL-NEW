@@ -2,6 +2,7 @@ import 'package:enterprise_auth_mobile/core/secure_storage_service.dart';
 import '../../data/local/local_database_helper.dart';
 import 'package:enterprise_auth_mobile/features/logistics/presentation/bloc/sales_invoice_cart_cubit.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_sqlcipher/sqflite.dart';
 
 class SISalesOrderService {
   final LocalDatabaseHelper _dbHelper;

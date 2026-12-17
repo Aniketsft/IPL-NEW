@@ -59,7 +59,8 @@ class BackendConnectivityService with WidgetsBindingObserver {
       (dio.httpClientAdapter as IOHttpClientAdapter).createHttpClient = () {
         final client = HttpClient();
         client.badCertificateCallback =
-            (X509Certificate cert, String host, int port) => true;
+            (X509Certificate cert, String host, int port) =>
+                ApiConfig.isAllowedDevHost(host);
         return client;
       };
     }

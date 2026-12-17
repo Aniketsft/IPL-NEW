@@ -1,3 +1,4 @@
+using System.Security.Authentication;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
@@ -16,6 +17,30 @@ using Microsoft.AspNetCore.ResponseCompression;
 using System.IO.Compression;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Enforce TLS 1.2 / TLS 1.3 only on all Kestrel HTTPS endpoints (disables legacy SSLv3, TLS 1.0, TLS 1.1).
+// In Development, Kestrel automatically binds the ASP.NET Core dev certificate on https://0.0.0.0:7176.
+// In Production (Option A: Internal Domain + Enterprise/Public CA), supply Kestrel:Endpoints:Https:Certificate:Path
+// and Password via appsettings.Production.json or environment variables.
+builder.WebHost.ConfigureKestrel(serverOptions =>
+{
+    serverOptions.ConfigureHttpsDefaults(httpsOptions =>
+    {
+        httpsOptions.SslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13;
+    });
+});
+
+builder.Services.AddHsts(options =>
+{
+    options.Preload = true;
+    options.IncludeSubDomains = true;
+    options.MaxAge = TimeSpan.FromDays(365);
+});
+
+builder.Services.AddHttpsRedirection(options =>
+{
+    options.HttpsPort = builder.Configuration.GetValue<int?>("Tls:HttpsPort") ?? 7176;
+});
 
 // SCANPRODUCTION SCHEMA DEBUG
 try {
@@ -268,6 +293,7 @@ app.Use(async (context, next) =>
     context.Response.Headers.Append("X-Content-Type-Options", "nosniff");
     context.Response.Headers.Append("X-Frame-Options", "DENY");
     context.Response.Headers.Append("X-XSS-Protection", "1; mode=block");
+    context.Response.Headers.Append("Referrer-Policy", "no-referrer");
     await next();
 });
 

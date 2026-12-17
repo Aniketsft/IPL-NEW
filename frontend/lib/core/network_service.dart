@@ -50,11 +50,15 @@ class NetworkService {
     );
 
     // 1. SSL Bypass for local development
+    // 1. Local dev self-signed cert acceptance (STRICTLY kDebugMode & configured dev host only).
+    // In release builds, system CA TLS 1.2/1.3 verification is strictly enforced.
     if (kDebugMode && !kIsWeb) {
       (dio.httpClientAdapter as IOHttpClientAdapter).createHttpClient = () {
         final client = HttpClient();
         client.badCertificateCallback =
             (X509Certificate cert, String host, int port) => true;
+            (X509Certificate cert, String host, int port) =>
+                ApiConfig.isAllowedDevHost(host);
         return client;
       };
     }

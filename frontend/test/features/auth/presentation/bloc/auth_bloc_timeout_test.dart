@@ -18,6 +18,7 @@ class FakeSecureStorageService implements SecureStorageService {
   String? username;
   String? schema;
   String? siteCode;
+  String? dbKey;
 
   @override
   Future<void> saveToken(String t) async => token = t;
@@ -42,6 +43,12 @@ class FakeSecureStorageService implements SecureStorageService {
 
   @override
   Future<String?> getSiteCode() async => siteCode;
+
+  @override
+  Future<String> getOrCreateDatabaseKey() async {
+    dbKey ??= List.filled(64, 'a').join();
+    return dbKey!;
+  }
 
   @override
   Future<void> deleteAll() async {
