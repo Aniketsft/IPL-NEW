@@ -620,6 +620,7 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                             [Id]                UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID(),
                             [SalesOrderLineId]  UNIQUEIDENTIFIER NOT NULL,
                             [ScanAmountKg]      DECIMAL(18, 5) NOT NULL,
+                            [Pcs]               INT NOT NULL DEFAULT 0,
                             [Barcode]           NVARCHAR(100) NULL,
                             [LotNumber]         NVARCHAR(100) NULL,
                             [Location]          NVARCHAR(100) NULL,
@@ -641,6 +642,7 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                         CREATE TABLE [dbo].[ProductionLineStates] (
                             [SalesOrderLineId]    UNIQUEIDENTIFIER PRIMARY KEY,
                             [TotalManufacturedQty] DECIMAL(18, 5) NOT NULL DEFAULT 0,
+                            [TotalPcs]             INT NOT NULL DEFAULT 0,
                             [TotalPreparedQty]     DECIMAL(18, 5) NOT NULL DEFAULT 0,
                             [TotalValidatedQty]    DECIMAL(18, 5) NOT NULL DEFAULT 0,
                             [IsLineCompleted]      BIT NOT NULL DEFAULT 0,
@@ -790,6 +792,26 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                     )
                     BEGIN
                         EXEC('ALTER TABLE ProductionLineStates ADD IsLineCompleted BIT NOT NULL DEFAULT 0;');
+                    END
+
+                    IF EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[ProductionScanTransactions]') AND type in (N'U'))
+                       AND NOT EXISTS (
+                        SELECT * FROM INFORMATION_SCHEMA.COLUMNS 
+                        WHERE TABLE_NAME = 'ProductionScanTransactions' AND COLUMN_NAME = 'Pcs'
+                    )
+                    BEGIN
+                        EXEC('ALTER TABLE ProductionScanTransactions ADD Pcs INT NOT NULL DEFAULT 0;');
+                        PRINT 'Added Pcs UDF column to ProductionScanTransactions';
+                    END
+
+                    IF EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[ProductionLineStates]') AND type in (N'U'))
+                       AND NOT EXISTS (
+                        SELECT * FROM INFORMATION_SCHEMA.COLUMNS 
+                        WHERE TABLE_NAME = 'ProductionLineStates' AND COLUMN_NAME = 'TotalPcs'
+                    )
+                    BEGIN
+                        EXEC('ALTER TABLE ProductionLineStates ADD TotalPcs INT NOT NULL DEFAULT 0;');
+                        PRINT 'Added TotalPcs column to ProductionLineStates';
                     END
                 ";
                 await context.Database.ExecuteSqlRawAsync(addColumnSql);

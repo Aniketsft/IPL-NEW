@@ -12,7 +12,7 @@ import 'package:intl/intl.dart';
 
 class LocalDatabaseHelper {
   static const _databaseName = "InnodisApp.db";
-  static const _databaseVersion = 65;
+  static const _databaseVersion = 66;
 
 
   static const tableScans = 'tbl_scans';
@@ -65,6 +65,7 @@ class LocalDatabaseHelper {
   static const columnExcludeFromEod = 'exclude_from_eod';
   static const columnEodTransactionId = 'eodTransactionId';
   static const columnIsEodProcessed = 'isEodProcessed';
+  static const columnPcs = 'pcs';
   static const colStagingLorryShort = 'lorryShortCode';
 
   // tbl_sales_orders columns
@@ -190,6 +191,19 @@ class LocalDatabaseHelper {
   static final LocalDatabaseHelper instance =
       LocalDatabaseHelper._privateConstructor();
   static Database? _database;
+
+  @visibleForTesting
+  static void setTestDatabase(Database? db) {
+    _database = db;
+  }
+
+  @visibleForTesting
+  Future<void> runOnCreateForTest(Database db, int version) =>
+      _onCreate(db, version);
+
+  @visibleForTesting
+  Future<void> runOnUpgradeForTest(Database db, int oldVersion, int newVersion) =>
+      _onUpgrade(db, oldVersion, newVersion);
 
   Future<Database> get database async {
     if (_database != null) return _database!;
@@ -972,6 +986,19 @@ class LocalDatabaseHelper {
         debugPrint("Migration error v65 (siteCode): $e");
       }
     }
+    if (oldVersion < 66) {
+      debugPrint('DB Upgrade: Adding pcs UDF column to tbl_scans (v66)');
+      try {
+        var scanCols = await db.rawQuery('PRAGMA table_info($tableScans)');
+        if (!scanCols.any((c) => c['name'] == columnPcs)) {
+          await db.execute(
+            'ALTER TABLE $tableScans ADD COLUMN $columnPcs INTEGER NOT NULL DEFAULT 0',
+          );
+        }
+      } catch (e) {
+        debugPrint("Migration error v66 (pcs): $e");
+      }
+    }
   }
 
   Future _onCreate(Database db, int version) async {
@@ -1007,7 +1034,8 @@ class LocalDatabaseHelper {
         $colDeviceId TEXT,
         $columnExcludeFromEod INTEGER DEFAULT 0,
         $columnEodTransactionId TEXT,
-        $columnIsEodProcessed INTEGER DEFAULT 0
+        $columnIsEodProcessed INTEGER DEFAULT 0,
+        $columnPcs INTEGER NOT NULL DEFAULT 0
       )
     ''');
 
@@ -1302,6 +1330,7 @@ class LocalDatabaseHelper {
           'barcode': row[columnBarcode],
           'manufacturedQty': row[columnManufacturedQuantity] ?? row[columnQuantity],
           'eaQuantity': row[columnEaQuantity] ?? 0.0,
+          'pcs': row[columnPcs] ?? 0,
           'syncId': row[columnSyncId],
           'soNumber': row[columnSoNumber],
           'productCode': row[columnProductCode],

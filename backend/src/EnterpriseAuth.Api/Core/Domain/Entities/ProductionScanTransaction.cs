@@ -21,6 +21,9 @@ namespace EnterpriseAuth.Api.Core.Domain.Entities
         [Column("EaQuantity")]
         public decimal? EaQuantity { get; set; }
 
+        [Column("Pcs")]
+        public int Pcs { get; set; } = 0;
+
         [MaxLength(100)]
         [Column("Barcode")]
         public string? Barcode { get; set; }

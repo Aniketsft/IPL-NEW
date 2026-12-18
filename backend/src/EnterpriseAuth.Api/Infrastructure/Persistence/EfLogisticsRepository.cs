@@ -720,6 +720,7 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                 ItemCode = itemCode,
                 ScanAmountKg = t.ScanAmountKg,
                 EaQuantity = t.EaQuantity,
+                Pcs = t.Pcs,
                 Barcode = t.Barcode,
                 Lot = t.LotNumber,
                 Location = t.Location,
@@ -765,6 +766,7 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                         SalesOrderLineId = line.Id,
                         ScanAmountKg = scanDto.ScanAmountKg,
                         EaQuantity = scanDto.EaQuantity,
+                        Pcs = scanDto.Pcs,
                         Barcode = scanDto.Barcode,
                         LotNumber = scanDto.Lot,
                         Location = scanDto.Location ?? string.Empty,
@@ -787,7 +789,7 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                         EntityName = "ProductionScanTransactions",
                         EntityIdString = soNumber,
                         ActionType = "INSERT_BATCH",
-                        Payload = System.Text.Json.JsonSerializer.Serialize(new { entity.SalesOrderLineId, entity.Barcode, entity.ScanAmountKg }),
+                        Payload = System.Text.Json.JsonSerializer.Serialize(new { entity.SalesOrderLineId, entity.Barcode, entity.ScanAmountKg, entity.Pcs }),
                         PerformedBy = entity.CreatedBy ?? "system",
                         PerformedAt = DateTime.UtcNow,
                         DeviceId = scanDto.DeviceId
@@ -796,6 +798,7 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
 
                 state.TotalManufacturedQty += totalNewManufactured;
                 state.TotalEaQty += scans.Where(s => s.ItemStatus == "A" || s.ItemStatus == null).Sum(s => s.EaQuantity ?? 0m);
+                state.TotalPcs += scans.Where(s => s.ItemStatus == "A" || s.ItemStatus == null).Sum(s => s.Pcs);
                 state.UpdatedAt = DateTime.UtcNow;
                 
                 // If there are scans, the last one gets its ID set in state.

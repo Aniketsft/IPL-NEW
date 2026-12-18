@@ -12,6 +12,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 import '../../../features/logistics/presentation/widgets/scan_item_card.dart';
+import '../../../features/logistics/presentation/widgets/scan_pcs_udf_dialog.dart';
 import '../../app_theme.dart';
 
 class ProductScanFloatingScreen extends StatefulWidget {
@@ -289,11 +290,8 @@ class _ProductScanFloatingScreenState extends State<ProductScanFloatingScreen> w
 
           if (_isMultiplierMode) {
             _showMultiplierPrompt(pending);
-          } else if (isManual) {
-            _showConfirmationPrompt(result);
           } else {
-            // --- Instant Save (Removes 2FA / Confirmation) ---
-            _savePendingScan();
+            _showPcsUdfPrompt(pending);
           }
         } else {
           AudioService.instance.playError();
@@ -395,6 +393,31 @@ class _ProductScanFloatingScreenState extends State<ProductScanFloatingScreen> w
     );
   }
 
+  Future<void> _showPcsUdfPrompt(Map<String, dynamic> pendingScan) async {
+    final int? enteredPcs = await showScanPcsUdfDialog(
+      context: context,
+      barcode: pendingScan['barcode']?.toString() ?? '',
+      productCode: pendingScan['productCode']?.toString() ??
+          widget.product['code']?.toString() ??
+          '',
+      weightKg: (pendingScan['manufacturedQty'] as num?)?.toDouble() ?? 0.0,
+      unit: pendingScan['unit']?.toString() ?? _unitLabel,
+      initialPcs: 1,
+    );
+
+    if (!mounted) return;
+    if (enteredPcs != null && enteredPcs > 0) {
+      pendingScan['pcs'] = enteredPcs;
+      pendingScan['syncId'] = const Uuid().v4();
+      _pendingScan = pendingScan;
+      _savePendingScan();
+    } else {
+      setState(() {
+        _pendingScan = null;
+      });
+    }
+  }
+
   void _showMultiplierPrompt(Map<String, dynamic> pendingScan) {
     final TextEditingController controller = TextEditingController();
     String? errorMessage;
@@ -416,6 +439,11 @@ class _ProductScanFloatingScreenState extends State<ProductScanFloatingScreen> w
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text('Enter the number of times to multiply this scan record:', style: TextStyle(color: isDark ? Colors.white70 : Colors.black54)),
+                  const SizedBox(height: 6),
+                  Text(
+                    'PCS UDF will automatically record 1 pcs per scan (total = x pcs).',
+                    style: TextStyle(color: orange, fontSize: 12, fontWeight: FontWeight.w500),
+                  ),
                   const SizedBox(height: 16),
                   TextField(
                     controller: controller,
@@ -441,7 +469,12 @@ class _ProductScanFloatingScreenState extends State<ProductScanFloatingScreen> w
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () {
+                    Navigator.pop(context);
+                    if (mounted) {
+                      this.setState(() => _pendingScan = null);
+                    }
+                  },
                   child: Text('CANCEL', style: TextStyle(color: isDark ? Colors.white54 : Colors.black54)),
                 ),
                 ElevatedButton(
@@ -469,14 +502,19 @@ class _ProductScanFloatingScreenState extends State<ProductScanFloatingScreen> w
 
   void _applyMultiplier(Map<String, dynamic> pendingScan, int count) {
     setState(() {
-      for (int i = 0; i < count; i++) {
-        final scanWithMetadata = Map<String, dynamic>.from(pendingScan);
-        scanWithMetadata['site'] = _selectedSite;
-        scanWithMetadata['location'] = _selectedLocationEntity?.location;
-        scanWithMetadata['lot'] = _selectedLot;
-        scanWithMetadata['status'] = 'A';
-        scanWithMetadata['syncId'] = const Uuid().v4();
-        
+      final baseTemplate = Map<String, dynamic>.from(pendingScan);
+      baseTemplate['site'] = _selectedSite;
+      baseTemplate['location'] = _selectedLocationEntity?.location;
+      baseTemplate['lot'] = _selectedLot;
+      baseTemplate['status'] = 'A';
+
+      final expandedRecords = expandMultipliedScansWithPcs(
+        baseTemplate,
+        count,
+        syncIdGenerator: () => const Uuid().v4(),
+      );
+
+      for (final scanWithMetadata in expandedRecords) {
         _scans.insert(0, scanWithMetadata);
       }
       _pendingScan = null;
@@ -485,7 +523,7 @@ class _ProductScanFloatingScreenState extends State<ProductScanFloatingScreen> w
     HapticFeedback.lightImpact();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('$count records generated'),
+        content: Text('$count records generated ($count pcs)'),
         backgroundColor: Colors.green,
         duration: const Duration(seconds: 1),
       ),

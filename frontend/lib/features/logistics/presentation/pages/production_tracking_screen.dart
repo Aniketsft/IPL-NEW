@@ -15,6 +15,7 @@ import '../../domain/entities/sales_order_detail.dart';
 import '../../data/repositories/delivery_repository.dart';
 import '../../domain/entities/location_lookup.dart';
 import '../widgets/scan_item_card.dart';
+import '../widgets/scan_pcs_udf_dialog.dart';
 import '../../data/local/local_database_helper.dart';
 import '../../../../core/utils/app_ui.dart';
 
@@ -135,6 +136,7 @@ class _ProductionTrackingScreenState extends State<ProductionTrackingScreen> wit
                 'manufacturedQty':
                     (s['scanAmountKg'] as num?)?.toDouble() ?? 0.0,
                 'weight': (s['scanAmountKg'] as num?)?.toDouble() ?? 0.0,
+                'pcs': ((s['pcs'] ?? s['Pcs']) as num?)?.toInt() ?? 0,
                 'unit': widget.product.unit,
                 'timestamp': s['createdAt'] ?? DateTime.now().toIso8601String(),
                 'status': s['itemStatus'] ?? 'A',
@@ -443,14 +445,15 @@ class _ProductionTrackingScreenState extends State<ProductionTrackingScreen> wit
           };
 
           if (_isMultiplierMode) {
+            setState(() {
+              _pendingScan = pending;
+            });
             _showMultiplierPrompt(pending);
           } else {
             setState(() {
-              pending['syncId'] = const Uuid().v4();
               _pendingScan = pending;
-              // --- Instant Save (Removes 2FA / Confirmation) ---
-              _savePendingScan();
             });
+            _showPcsUdfPrompt(pending);
           }
 
           AudioService.instance.playSuccess();
@@ -600,6 +603,29 @@ class _ProductionTrackingScreenState extends State<ProductionTrackingScreen> wit
     );
   }
 
+  Future<void> _showPcsUdfPrompt(Map<String, dynamic> pendingScan) async {
+    final int? enteredPcs = await showScanPcsUdfDialog(
+      context: context,
+      barcode: pendingScan['barcode']?.toString() ?? '',
+      productCode: pendingScan['productCode']?.toString() ?? widget.product.itemCode,
+      weightKg: (pendingScan['manufacturedQty'] as num?)?.toDouble() ?? 0.0,
+      unit: pendingScan['unit']?.toString() ?? widget.product.unit,
+      initialPcs: 1,
+    );
+
+    if (!mounted) return;
+    if (enteredPcs != null && enteredPcs > 0) {
+      pendingScan['pcs'] = enteredPcs;
+      pendingScan['syncId'] = const Uuid().v4();
+      _pendingScan = pendingScan;
+      _savePendingScan();
+    } else {
+      setState(() {
+        _pendingScan = null;
+      });
+    }
+  }
+
   void _showMultiplierPrompt(Map<String, dynamic> pendingScan) {
     final TextEditingController controller = TextEditingController();
     final FocusNode focusNode = FocusNode();
@@ -630,6 +656,11 @@ class _ProductionTrackingScreenState extends State<ProductionTrackingScreen> wit
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text('Enter the number of times to multiply this scan record:', style: TextStyle(color: isDark ? Colors.white70 : Colors.black54)),
+                  const SizedBox(height: 6),
+                  Text(
+                    'PCS UDF will automatically record 1 pcs per scan (total = x pcs).',
+                    style: TextStyle(color: orange, fontSize: 12, fontWeight: FontWeight.w500),
+                  ),
                   const SizedBox(height: 16),
                   TextField(
                     controller: controller,
@@ -656,7 +687,12 @@ class _ProductionTrackingScreenState extends State<ProductionTrackingScreen> wit
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () {
+                    Navigator.pop(context);
+                    if (mounted) {
+                      this.setState(() => _pendingScan = null);
+                    }
+                  },
                   child: Text('CANCEL', style: TextStyle(color: isDark ? Colors.white54 : Colors.black54)),
                 ),
                 ElevatedButton(
@@ -724,20 +760,25 @@ class _ProductionTrackingScreenState extends State<ProductionTrackingScreen> wit
     }
 
     setState(() {
-      for (int i = 0; i < count; i++) {
-        final scanWithMetadata = Map<String, dynamic>.from(pendingScan);
-        scanWithMetadata['status'] = _status;
-        scanWithMetadata['siteId'] = _selectedSite;
-        scanWithMetadata['locationCode'] = _selectedLocation?.location;
-        scanWithMetadata['lot'] = _selectedLot;
-        scanWithMetadata['soNumber'] = widget.order.orderNumber;
-        scanWithMetadata['productCode'] = widget.product.itemCode;
-        scanWithMetadata['isSaved'] = false;
-        scanWithMetadata['syncId'] = const Uuid().v4();
-        if (_selectedBulkPool != null) {
-          scanWithMetadata['sourceBulkSoNumber'] = _selectedBulkPool!['soNumber'];
-        }
-        
+      final baseTemplate = Map<String, dynamic>.from(pendingScan);
+      baseTemplate['status'] = _status;
+      baseTemplate['siteId'] = _selectedSite;
+      baseTemplate['locationCode'] = _selectedLocation?.location;
+      baseTemplate['lot'] = _selectedLot;
+      baseTemplate['soNumber'] = widget.order.orderNumber;
+      baseTemplate['productCode'] = widget.product.itemCode;
+      baseTemplate['isSaved'] = false;
+      if (_selectedBulkPool != null) {
+        baseTemplate['sourceBulkSoNumber'] = _selectedBulkPool!['soNumber'];
+      }
+
+      final expandedRecords = expandMultipliedScansWithPcs(
+        baseTemplate,
+        count,
+        syncIdGenerator: () => const Uuid().v4(),
+      );
+
+      for (final scanWithMetadata in expandedRecords) {
         _scans.insert(0, scanWithMetadata);
         if (_status == 'A') {
           _cumulativeQty += scanWithMetadata['scannedQty'] as double;
@@ -751,7 +792,7 @@ class _ProductionTrackingScreenState extends State<ProductionTrackingScreen> wit
     HapticFeedback.lightImpact();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('$count records generated'),
+        content: Text('$count records generated ($count pcs)'),
         backgroundColor: Colors.green,
         duration: const Duration(seconds: 1),
       ),
@@ -799,6 +840,7 @@ class _ProductionTrackingScreenState extends State<ProductionTrackingScreen> wit
         'lot': _selectedLot,
         'timestamp': DateTime.now().toIso8601String(),
         'unit': widget.product.unit,
+        'pcs': 0,
         'isSaved': false,
         'syncId': Uuid().v4(),
       };
@@ -833,6 +875,7 @@ class _ProductionTrackingScreenState extends State<ProductionTrackingScreen> wit
         copy['lot'] = _selectedLot;
         copy['soNumber'] = widget.order.orderNumber;
         copy['productCode'] = widget.product.itemCode;
+        copy['pcs'] = (copy['pcs'] as num?)?.toInt() ?? 0;
         if (copy['syncId'] == null) {
           copy['syncId'] = const Uuid().v4();
         }
@@ -842,6 +885,7 @@ class _ProductionTrackingScreenState extends State<ProductionTrackingScreen> wit
           final isEA = widget.product.unit.toUpperCase() == 'EA' || widget.product.unit.toUpperCase() == 'PCS';
           final double amount = (copy['manufacturedQty'] as num?)?.toDouble() ?? (copy['weight'] as num?)?.toDouble() ?? 0.0;
           final double scannedAmount = isEA ? ((copy['scannedQty'] as num?)?.toDouble() ?? 0.0) : amount;
+          final int copyPcs = (copy['pcs'] as num?)?.toInt() ?? 0;
           
           final negativeRecord = {
             'soNumber': copy['sourceBulkSoNumber'],
@@ -849,6 +893,7 @@ class _ProductionTrackingScreenState extends State<ProductionTrackingScreen> wit
             'scannedQty': -scannedAmount,
             'manufacturedQty': -amount,
             'weight': -amount,
+            'pcs': -copyPcs,
             'timestamp': DateTime.now().toIso8601String(),
             'status': 'A',
             'locationCode': _selectedLocation?.location ?? 'BULK-ALLOC',
@@ -1404,6 +1449,7 @@ class _ProductionTrackingScreenState extends State<ProductionTrackingScreen> wit
       'manufacturedQty': quantityKG,
       'weight': quantityKG,
       'unit': widget.product.unit,
+      'pcs': 0,
       'timestamp': timestampStr,
       'syncId': const Uuid().v4(),
       'isSaved': false,

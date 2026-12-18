@@ -529,6 +529,7 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                             SalesOrderLineId = line.Id,
                             ScanAmountKg = scanDto.ScanAmountKg,
                             EaQuantity = scanDto.EaQuantity,
+                            Pcs = scanDto.Pcs,
                             Barcode = scanDto.Barcode, 
                             LotNumber = scanDto.Lot,
                             Location = scanDto.Location,
@@ -551,6 +552,10 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                         
                         state.TotalManufacturedQty += scanDto.ScanAmountKg;
                         state.TotalEaQty += scanDto.EaQuantity ?? 0m;
+                        if (string.IsNullOrEmpty(scanDto.ItemStatus) || scanDto.ItemStatus == "A")
+                        {
+                            state.TotalPcs += scanDto.Pcs;
+                        }
                         state.LastScanId = transaction.Id;
                         state.UpdatedAt = DateTime.UtcNow;
 
@@ -560,7 +565,7 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                             EntityName = "ProductionScanTransactions",
                             EntityIdString = scanDto.SoNumber,
                             ActionType = "SYNC_INSERT",
-                            Payload = System.Text.Json.JsonSerializer.Serialize(new { scanDto.SoNumber, scanDto.ItemCode, scanDto.ScanAmountKg, scanDto.SyncId }),
+                            Payload = System.Text.Json.JsonSerializer.Serialize(new { scanDto.SoNumber, scanDto.ItemCode, scanDto.ScanAmountKg, scanDto.Pcs, scanDto.SyncId }),
                             PerformedBy = performedBy,
                             PerformedAt = DateTime.UtcNow,
                             DeviceId = request.DeviceId

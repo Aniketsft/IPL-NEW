@@ -17,6 +17,9 @@ namespace EnterpriseAuth.Api.Core.Domain.Entities
         [Column("TotalEaQty")]
         public decimal TotalEaQty { get; set; }
 
+        [Column("TotalPcs")]
+        public int TotalPcs { get; set; } = 0;
+
         [Column("TotalPreparedQty")]
         public decimal TotalPreparedQty { get; set; }
 

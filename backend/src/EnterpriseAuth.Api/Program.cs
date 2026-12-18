@@ -1,5 +1,9 @@
+using System.Security.Authentication;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using EnterpriseAuth.Api.Core.Application.Interfaces;
@@ -11,6 +15,30 @@ using EnterpriseAuth.Api.Core.Application.Common;
 using EnterpriseAuth.Api.Infrastructure.Features.SchemaManagement;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Enforce TLS 1.2 / TLS 1.3 only on all Kestrel HTTPS endpoints (disables legacy SSLv3, TLS 1.0, TLS 1.1).
+// In Development, Kestrel automatically binds the ASP.NET Core dev certificate on https://0.0.0.0:7176.
+// In Production (Option A: Internal Domain + Enterprise/Public CA), supply Kestrel:Endpoints:Https:Certificate:Path
+// and Password via appsettings.Production.json or environment variables.
+builder.WebHost.ConfigureKestrel(serverOptions =>
+{
+    serverOptions.ConfigureHttpsDefaults(httpsOptions =>
+    {
+        httpsOptions.SslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13;
+    });
+});
+
+builder.Services.AddHsts(options =>
+{
+    options.Preload = true;
+    options.IncludeSubDomains = true;
+    options.MaxAge = TimeSpan.FromDays(365);
+});
+
+builder.Services.AddHttpsRedirection(options =>
+{
+    options.HttpsPort = builder.Configuration.GetValue<int?>("Tls:HttpsPort") ?? 7176;
+});
 
 // SCANPRODUCTION SCHEMA DEBUG
 try {
@@ -42,10 +70,47 @@ builder.Services.AddCors(options =>
 {
     options.AddDefaultPolicy(policy =>
     {
-        policy.AllowAnyOrigin()
-              .AllowAnyHeader()
-              .AllowAnyMethod();
+        if (builder.Environment.IsDevelopment())
+        {
+            policy.AllowAnyOrigin()
+                  .AllowAnyHeader()
+                  .AllowAnyMethod();
+        }
+        else
+        {
+            // Restricting CORS to a specific frontend domain in production
+            policy.WithOrigins("https://trusted-frontend.example.com")
+                  .AllowAnyHeader()
+                  .AllowAnyMethod();
+        }
     });
+});
+
+// 1. Data Protection API
+builder.Services.AddDataProtection();
+
+// 2. Global & Endpoint Rate Limiting
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddFixedWindowLimiter("FixedPolicy", opt =>
+    {
+        opt.PermitLimit = 100;
+        opt.Window = TimeSpan.FromMinutes(1);
+    });
+    options.AddFixedWindowLimiter("AuthPolicy", opt =>
+    {
+        opt.PermitLimit = 15;
+        opt.Window = TimeSpan.FromSeconds(15);
+    });
+});
+
+// 3. Fallback Authorization Policy (Secure by default)
+builder.Services.AddAuthorization(options =>
+{
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
 });
 
 // Dynamic Database Selection
@@ -93,6 +158,12 @@ builder.Services.Configure<EodSettings>(builder.Configuration.GetSection("EodSet
 
 // JWT Authentication
 var jwtSettings = builder.Configuration.GetSection("Jwt");
+var jwtKey = jwtSettings["Key"];
+if (!builder.Environment.IsDevelopment() && (string.IsNullOrEmpty(jwtKey) || jwtKey.Contains("DevelopmentPurposesOnly") || jwtKey.Length < 32))
+{
+    throw new InvalidOperationException("CRITICAL SECURITY VIOLATION: A production-grade cryptographic JWT Key (minimum 256 bits) must be provided via the 'Jwt__Key' environment variable.");
+}
+
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -104,13 +175,16 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateIssuerSigningKey = true,
             ValidIssuer = jwtSettings["Issuer"],
             ValidAudience = jwtSettings["Audience"],
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings["Key"]!))
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey!))
         };
 
         options.Events = new JwtBearerEvents
         {
             OnTokenValidated = async context =>
             {
+                var path = context.Request.Path.Value?.ToLowerInvariant();
+                var isRefreshEndpoint = path != null && path.Contains("auth/refresh");
+
                 var dbContext = context.HttpContext.RequestServices.GetRequiredService<ApplicationDbContext>();
                 var userIdString = context.Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
                 var tokenVersionString = context.Principal?.FindFirst("TokenVersion")?.Value;
@@ -122,14 +196,17 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                         .Select(u => u.TokenVersion)
                         .FirstOrDefaultAsync();
 
-                    if (userTokenVersion != tokenVersion)
+                    if (!isRefreshEndpoint && userTokenVersion != tokenVersion)
                     {
                         context.Fail("Token is invalid because permissions have changed.");
                     }
                 }
                 else
                 {
-                    context.Fail("Token is missing required claims.");
+                    if (!isRefreshEndpoint)
+                    {
+                        context.Fail("Token is missing required claims.");
+                    }
                 }
             }
         };
@@ -155,13 +232,42 @@ using (var scope = app.Services.CreateScope())
 }
 
 // Configure the HTTP request pipeline.
+// 4. Global Exception Handler
+app.UseExceptionHandler(errorApp =>
+{
+    errorApp.Run(async context =>
+    {
+        context.Response.StatusCode = 500;
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsJsonAsync(new { error = "An unexpected error occurred." });
+    });
+});
+
+// 5. Security Headers
+app.Use(async (context, next) =>
+{
+    context.Response.Headers.Append("X-Content-Type-Options", "nosniff");
+    context.Response.Headers.Append("X-Frame-Options", "DENY");
+    context.Response.Headers.Append("X-XSS-Protection", "1; mode=block");
+    context.Response.Headers.Append("Referrer-Policy", "no-referrer");
+    await next();
+});
+
 // Swagger enabled for all environments (IIS InProcess doesn't reliably detect Development mode)
 app.UseSwagger();
 app.UseSwaggerUI();
 
-// app.UseHttpsRedirection(); // Causes issues with Android Emulator on HTTP port 5004
+// 6. HSTS & HTTPS Enforcement (in Production)
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+    app.UseHttpsRedirection();
+}
 
 app.UseCors();
+
+// 7. Apply Rate Limiting Pipeline
+app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();

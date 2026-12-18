@@ -28,6 +28,7 @@ class ScanItemCard extends StatelessWidget {
     final timestamp = scan['timestamp'] as String;
     final status = scan['status'] ?? 'A'; // Default to 'A' if not present
     final productName = scan['productName'] as String?;
+    final int pcs = (scan['pcs'] as num?)?.toInt() ?? 0;
 
     final bool isSaved = scan['isSaved'] == true;
 
@@ -146,6 +147,18 @@ class ScanItemCard extends StatelessWidget {
                   style: TextStyle(
                     color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.45),
                     fontSize: 10,
+                  ),
+                ),
+              if (pcs != 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    'PCS: $pcs',
+                    style: TextStyle(
+                      color: isDark ? Colors.amberAccent : Colors.deepOrange,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               const SizedBox(height: 4),

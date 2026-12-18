@@ -742,6 +742,8 @@ class DeliveryRepository implements ILogisticsRepository {
                   scan['locationCode']?.toString(),
               LocalDatabaseHelper.columnLot: scan['lot']?.toString(),
               LocalDatabaseHelper.columnBarcode: scan['barcode']?.toString(),
+              LocalDatabaseHelper.columnPcs:
+                  (scan['pcs'] as num?)?.toInt() ?? 0,
               LocalDatabaseHelper.columnExcludeFromEod: 
                   (scan['excludeFromEod'] == true || scan['excludeFromEod'] == 1) ? 1 : 0,
             });
@@ -853,6 +855,7 @@ class DeliveryRepository implements ILogisticsRepository {
                   'itemCode': s['productCode']?.toString(),
                   'scanAmountKg': s['manufactured_quantity'] ?? s['quantity'],
                   'eaQuantity': s['ea_quantity'] ?? 0.0,
+                  'pcs': (s[LocalDatabaseHelper.columnPcs] as num?)?.toInt() ?? 0,
                   'itemStatus': s['itemStatus'] ?? 'Q',
                   'location': s['location']?.toString(),
                   'syncId': s['sync_id']?.toString(),
@@ -1219,6 +1222,7 @@ class DeliveryRepository implements ILogisticsRepository {
                   'itemCode': s['productCode'],
                   'scanAmountKg': s['manufactured_quantity'] ?? s['quantity'],
                   'eaQuantity': s['ea_quantity'] ?? 0.0,
+                  'pcs': (s[LocalDatabaseHelper.columnPcs] as num?)?.toInt() ?? 0,
                   'itemStatus': s['itemStatus'] ?? 'Q',
                   'location': s['location'],
                   'lot': s['lot'],
@@ -1634,6 +1638,7 @@ class DeliveryRepository implements ILogisticsRepository {
               'manufacturedQuantity':
                   s['manufactured_quantity'] ?? s['quantity'],
               'eaQuantity': s['ea_quantity'] ?? 0.0,
+              'pcs': (s[LocalDatabaseHelper.columnPcs] as num?)?.toInt() ?? 0,
               'scanTimestamp': s['timestamp'],
               'site': siteCode ?? s['site'],
               'lot': s[LocalDatabaseHelper.columnLot],
@@ -1666,6 +1671,7 @@ class DeliveryRepository implements ILogisticsRepository {
             (scan['manufacturedQty'] ?? scan['scanAmountKg'] ?? 0.0).toDouble(),
         LocalDatabaseHelper.columnEaQuantity: (scan['scannedQty'] ?? 0.0)
             .toDouble(),
+        LocalDatabaseHelper.columnPcs: (scan['pcs'] as num?)?.toInt() ?? 0,
         LocalDatabaseHelper.columnTimestamp: DateTime.now().toIso8601String(),
         LocalDatabaseHelper.columnItemStatus: scan['itemStatus'] ?? 'Q',
         LocalDatabaseHelper.columnLocationCode: scan['location'] ?? '',
@@ -1728,6 +1734,7 @@ class DeliveryRepository implements ILogisticsRepository {
                 scan[LocalDatabaseHelper.columnManufacturedQuantity] ??
                 scan[LocalDatabaseHelper.columnQuantity],
             'eaQuantity': scan[LocalDatabaseHelper.columnEaQuantity],
+            'pcs': (scan[LocalDatabaseHelper.columnPcs] as num?)?.toInt() ?? 0,
             'createdAt': scan[LocalDatabaseHelper.columnTimestamp],
             'itemStatus': scan[LocalDatabaseHelper.columnItemStatus],
             'location': scan[LocalDatabaseHelper.columnLocationCode],
@@ -1785,6 +1792,7 @@ class DeliveryRepository implements ILogisticsRepository {
               : 0.0,
           LocalDatabaseHelper.columnLot: scan['lot']?.toString(),
           LocalDatabaseHelper.columnBarcode: scan['barcode']?.toString(),
+          LocalDatabaseHelper.columnPcs: (scan['pcs'] as num?)?.toInt() ?? 0,
         };
         await LocalDatabaseHelper.instance.insertScan(localRow);
       } catch (e) {

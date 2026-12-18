@@ -17,6 +17,8 @@ namespace EnterpriseAuth.Api.Core.Application.DTOs
         public decimal ScanAmountKg { get; set; }
         
         public decimal? EaQuantity { get; set; }
+
+        public int Pcs { get; set; } = 0;
         
         [Required]
         public string SoNumber { get; set; } = string.Empty;
