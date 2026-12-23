@@ -52,6 +52,7 @@ class StandardFilter extends StatefulWidget {
 class _StandardFilterState extends State<StandardFilter> {
   Timer? _debounceTimer;
   final ValueNotifier<int> _rebuildNotifier = ValueNotifier(0);
+  bool _isModalOpen = false;
 
   @override
   void initState() {
@@ -73,13 +74,14 @@ class _StandardFilterState extends State<StandardFilter> {
   @override
   void didUpdateWidget(covariant StandardFilter oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // When the parent screen rebuilds, it might have new filter state variables.
-    // We force the modal to rebuild its filters to pick up these fresh values.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _rebuildNotifier.value++;
-      }
-    });
+    // Only notify the filter modal when it is actually open; avoids post-frame churn on every keystroke.
+    if (_isModalOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _isModalOpen) {
+          _rebuildNotifier.value++;
+        }
+      });
+    }
   }
 
   @override
@@ -106,6 +108,7 @@ class _StandardFilterState extends State<StandardFilter> {
   }
 
   void _showFilterModal(BuildContext context) {
+    _isModalOpen = true;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -135,7 +138,9 @@ class _StandardFilterState extends State<StandardFilter> {
           );
         },
       ),
-    );
+    ).whenComplete(() {
+      _isModalOpen = false;
+    });
   }
 
   @override

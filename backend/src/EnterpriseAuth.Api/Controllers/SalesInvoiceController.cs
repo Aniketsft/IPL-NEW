@@ -79,9 +79,13 @@ namespace EnterpriseAuth.Api.Controllers
             return "INLDRYRUN";
         }
 
+        private static readonly System.Text.RegularExpressions.Regex StrictHipoDocRegex = new(
+            @"^H([ICR])([A-Z]{2,4})(\d{2,4})((?:0[1-9]|1[0-2])(?:2[5-9]|[3-9]\d))(\d{5})$",
+            System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
         private IActionResult ServeSnapshotResult(EnterpriseAuth.Api.Infrastructure.Features.SnapshotManagement.SnapshotFileResult snapshot)
         {
-            var requestETag = Request.Headers.IfNoneMatch.ToString();
+            var requestETag = Request?.Headers.IfNoneMatch.ToString();
             if (!string.IsNullOrEmpty(requestETag) && requestETag.Equals(snapshot.ETag, StringComparison.OrdinalIgnoreCase))
             {
                 return StatusCode(304);
@@ -95,6 +99,20 @@ namespace EnterpriseAuth.Api.Controllers
             }
 
             return PhysicalFile(snapshot.FilePath, "application/json");
+        }
+
+        private IActionResult ServeCachedPayloadResult(EnterpriseAuth.Api.Infrastructure.Features.SnapshotManagement.CachedPayloadResult payload)
+        {
+            var requestETag = Request?.Headers.IfNoneMatch.ToString();
+            if (!string.IsNullOrEmpty(requestETag) && requestETag.Equals(payload.ETag, StringComparison.OrdinalIgnoreCase))
+            {
+                return StatusCode(304);
+            }
+
+            Response.Headers.ETag = payload.ETag;
+            Response.Headers.LastModified = payload.LastModifiedUtc.ToString("R");
+            Response.Headers.ContentEncoding = "gzip";
+            return File(payload.GzipBytes, "application/json");
         }
 
         [HttpPost("sync")]
@@ -1194,7 +1212,7 @@ namespace EnterpriseAuth.Api.Controllers
                 {
                     var snapshot = await _snapshotService.GetOrUpdateSnapshotAsync(
                         string.IsNullOrWhiteSpace(siteCtx!.FinancialSiteCode) ? "GLOBAL" : siteCtx.FinancialSiteCode,
-                        "Customers",
+                        EnterpriseAuth.Api.Infrastructure.Features.SnapshotManagement.SnapshotNames.Customers,
                         () => _repository.GetCustomersWatermarkAsync(),
                         () => _repository.GetCustomersAsync(siteCtx.FinancialSiteCode, bypassCache: true));
 
@@ -1269,7 +1287,7 @@ namespace EnterpriseAuth.Api.Controllers
                     var schemaName = ResolveSchemaName();
                     var snapshot = await _snapshotService.GetOrUpdateSnapshotAsync(
                         targetSite,
-                        $"StockDetails_{schemaName}",
+                        EnterpriseAuth.Api.Infrastructure.Features.SnapshotManagement.SnapshotNames.StockDetails(schemaName),
                         () => _repository.GetStockWatermarkAsync(targetSite),
                         () => _repository.GetItemStockDetailsAsync(targetSite));
 
@@ -1284,6 +1302,19 @@ namespace EnterpriseAuth.Api.Controllers
                         Response.Headers["X-Assigned-Warehouse"] = lorryScope.AssignedWarehouse;
                     }
 
+                    var lorrySlice = await _snapshotService.GetOrUpdateLorryStockSliceAsync(
+                        snapshot,
+                        targetSite,
+                        schemaName,
+                        lorryScope.AssignedLorry!,
+                        lorryScope.AssignedWarehouse);
+
+                    if (lorrySlice != null)
+                    {
+                        return ServeCachedPayloadResult(lorrySlice);
+                    }
+
+                    // Fallback when ISnapshotService is a unit-test mock without slice setup
                     var baseEtag = snapshot.ETag.Trim('"');
                     var lorryEtag = $"\"{baseEtag}_{schemaName}_{lorryScope.AssignedLorry!.ToUpperInvariant()}\"";
                     var requestETag = Request.Headers.IfNoneMatch.ToString();
@@ -1336,6 +1367,16 @@ namespace EnterpriseAuth.Api.Controllers
         {
             try
             {
+                if (_snapshotService != null)
+                {
+                    var schemaName = ResolveSchemaName();
+                    var payload = await _snapshotService.GetOrUpdateCachedPayloadAsync(
+                        $"tax_determinations_{schemaName}",
+                        TimeSpan.FromMinutes(30),
+                        () => _repository.GetTaxDeterminationsAsync());
+                    return ServeCachedPayloadResult(payload);
+                }
+
                 var data = await _repository.GetTaxDeterminationsAsync();
                 return Ok(data);
             }
@@ -1350,6 +1391,16 @@ namespace EnterpriseAuth.Api.Controllers
         {
             try
             {
+                if (_snapshotService != null)
+                {
+                    var schemaName = ResolveSchemaName();
+                    var payload = await _snapshotService.GetOrUpdateCachedPayloadAsync(
+                        $"tax_rates_{schemaName}",
+                        TimeSpan.FromMinutes(30),
+                        () => _repository.GetTaxRatesAsync());
+                    return ServeCachedPayloadResult(payload);
+                }
+
                 var data = await _repository.GetTaxRatesAsync();
                 return Ok(data);
             }
@@ -1368,7 +1419,7 @@ namespace EnterpriseAuth.Api.Controllers
                 {
                     var snapshot = await _snapshotService.GetOrUpdateSnapshotAsync(
                         "GLOBAL",
-                        "PriceLists",
+                        EnterpriseAuth.Api.Infrastructure.Features.SnapshotManagement.SnapshotNames.PriceLists,
                         () => _repository.GetPriceListsWatermarkAsync(),
                         () => _repository.GetPriceListsAsync());
 
@@ -1492,6 +1543,16 @@ namespace EnterpriseAuth.Api.Controllers
             try
             {
                 var target = string.IsNullOrWhiteSpace(siteCtx!.FinancialSiteCode) ? null : siteCtx.FinancialSiteCode;
+                if (_snapshotService != null)
+                {
+                    var schemaName = ResolveSchemaName();
+                    var payload = await _snapshotService.GetOrUpdateCachedPayloadAsync(
+                        $"salesreps_{schemaName}_{target ?? "ALL"}",
+                        TimeSpan.FromMinutes(10),
+                        () => _repository.GetSalesRepsAsync(target));
+                    return ServeCachedPayloadResult(payload);
+                }
+
                 var data = await _repository.GetSalesRepsAsync(target);
                 return Ok(data);
             }
@@ -1518,7 +1579,7 @@ namespace EnterpriseAuth.Api.Controllers
                 {
                     var snapshot = await _snapshotService.GetOrUpdateSnapshotAsync(
                         targetSite,
-                        "OpenInvoices",
+                        EnterpriseAuth.Api.Infrastructure.Features.SnapshotManagement.SnapshotNames.OpenInvoices,
                         () => _repository.GetOpenInvoicesWatermarkAsync(targetSite, daysCutoff),
                         () => _repository.GetOpenInvoicesAsync(targetSite, customerno, daysCutoff));
 
@@ -1552,7 +1613,7 @@ namespace EnterpriseAuth.Api.Controllers
                 {
                     var snapshot = await _snapshotService.GetOrUpdateSnapshotAsync(
                         targetSite,
-                        "X3History",
+                        EnterpriseAuth.Api.Infrastructure.Features.SnapshotManagement.SnapshotNames.X3History,
                         () => _repository.GetX3HistoryWatermarkAsync(targetSite),
                         () => _repository.GetX3HistoryAsync(targetSite, customercode, months));
 
@@ -1574,6 +1635,16 @@ namespace EnterpriseAuth.Api.Controllers
         {
             try
             {
+                if (_snapshotService != null)
+                {
+                    var schemaName = ResolveSchemaName();
+                    var payload = await _snapshotService.GetOrUpdateCachedPayloadAsync(
+                        $"cn_reasons_{schemaName}",
+                        TimeSpan.FromMinutes(30),
+                        () => _repository.GetCreditNoteReasonsAsync());
+                    return ServeCachedPayloadResult(payload);
+                }
+
                 var data = await _repository.GetCreditNoteReasonsAsync();
                 return Ok(data);
             }
@@ -1589,6 +1660,16 @@ namespace EnterpriseAuth.Api.Controllers
         {
             try
             {
+                if (_snapshotService != null)
+                {
+                    var schemaName = ResolveSchemaName();
+                    var payload = await _snapshotService.GetOrUpdateCachedPayloadAsync(
+                        $"banks_{schemaName}",
+                        TimeSpan.FromMinutes(30),
+                        () => _repository.GetBanksAsync());
+                    return ServeCachedPayloadResult(payload);
+                }
+
                 var data = await _repository.GetBanksAsync();
                 return Ok(data);
             }
@@ -1604,6 +1685,16 @@ namespace EnterpriseAuth.Api.Controllers
         {
             try
             {
+                if (_snapshotService != null)
+                {
+                    var schemaName = ResolveSchemaName();
+                    var payload = await _snapshotService.GetOrUpdateCachedPayloadAsync(
+                        $"facilities_{schemaName}",
+                        TimeSpan.FromMinutes(30),
+                        () => _repository.GetFacilitiesAsync());
+                    return ServeCachedPayloadResult(payload);
+                }
+
                 var data = await _repository.GetFacilitiesAsync();
                 return Ok(data);
             }
@@ -2451,68 +2542,74 @@ namespace EnterpriseAuth.Api.Controllers
                 var (siteCtx, _) = await _siteResolver.ResolveSiteContextAsync(User, siteCode, allowAll: true);
                 var cleanSite = siteCtx?.FinancialSiteCode ?? siteCode?.Trim().ToUpperInvariant() ?? "";
 
-                // Query all HIPO invoice, credit note, and return IDs from BOTH HIPO Staging AND Sage X3 (SINVOICE + SMVTH)
-                // so that even after a backend crash or staging DB reset, sequence high-water marks never reset.
-                var query = _dbContext.StagingSalesInvoiceHeaders.AsNoTracking();
-                if (!string.IsNullOrWhiteSpace(cleanSite) && cleanSite != "ALL")
+                async Task<List<object>> BuildSequencesAsync()
                 {
-                    query = query.Where(h => h.SalesSite == cleanSite || h.InvoiceId.Contains(cleanSite));
-                }
-
-                var stagingIds = await query
-                    .Select(h => h.InvoiceId)
-                    .ToListAsync();
-
-                var x3Ids = await _repository.GetExistingHipoDocumentIdsFromX3Async(cleanSite);
-                var candidateIds = stagingIds
-                    .Concat(x3Ids)
-                    .Where(id => !string.IsNullOrWhiteSpace(id))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-
-                var prefixes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                foreach (var id in candidateIds)
-                {
-                    if (string.IsNullOrWhiteSpace(id) || id.Length < 12 || !id.StartsWith("H", StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    string prefix = id.Substring(0, id.Length - 5);
-                    string seqStr = id.Substring(id.Length - 5);
-                    if (int.TryParse(seqStr, out int seqNum))
+                    // Query HIPO invoice, credit note, and return IDs from BOTH HIPO Staging AND Sage X3 (SINVOICE + SMVTH)
+                    // so that even after a backend crash or staging DB reset, sequence high-water marks never reset.
+                    var query = _dbContext.StagingSalesInvoiceHeaders.AsNoTracking();
+                    if (!string.IsNullOrWhiteSpace(cleanSite) && cleanSite != "ALL")
                     {
-                        if (!prefixes.TryGetValue(prefix, out int currMax) || seqNum > currMax)
+                        query = query.Where(h => h.SalesSite == cleanSite || h.InvoiceId.Contains(cleanSite));
+                    }
+
+                    var stagingIds = await query
+                        .Select(h => h.InvoiceId)
+                        .ToListAsync();
+
+                    var x3Ids = await _repository.GetExistingHipoDocumentIdsFromX3Async(cleanSite);
+                    var candidateIds = stagingIds
+                        .Concat(x3Ids)
+                        .Where(id => !string.IsNullOrWhiteSpace(id))
+                        .Distinct(StringComparer.OrdinalIgnoreCase);
+
+                    // Strictly parse ONLY valid HIPO document numbers:
+                    // H + (I|C|R) + FinancialSite (2-4 letters) + Lorry (2-4 digits) + MM (01-12) + YY (25-99) + 5-digit seq.
+                    // Drops legacy 2025 timestamped X3 IDs (e.g. HI0SJ200825142502048, HIAPP0725110202977) at the source.
+                    var buckets = new Dictionary<string, (string TypeCode, string FinSite, string Lorry, string YearMonth, int MaxSeq)>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var rawId in candidateIds)
+                    {
+                        var trimmed = rawId.Trim();
+                        var match = StrictHipoDocRegex.Match(trimmed);
+                        if (!match.Success)
+                            continue;
+
+                        var typeChar = char.ToUpperInvariant(match.Groups[1].Value[0]);
+                        var typeCode = typeChar == 'C' ? "CRN" : (typeChar == 'R' ? "RTN" : "INV");
+                        var finSite = match.Groups[2].Value.ToUpperInvariant();
+                        var lorry = match.Groups[3].Value;
+                        var ym = match.Groups[4].Value;
+                        if (!int.TryParse(match.Groups[5].Value, out int seqNum) || seqNum <= 0)
+                            continue;
+
+                        var pfx = $"H{typeChar}{finSite}{lorry}{ym}";
+                        if (!buckets.TryGetValue(pfx, out var curr) || seqNum > curr.MaxSeq)
                         {
-                            prefixes[prefix] = seqNum;
+                            buckets[pfx] = (typeCode, finSite, lorry, ym, seqNum);
                         }
                     }
+
+                    return buckets.Select(kv => (object)new
+                    {
+                        prefix = kv.Key,
+                        docType = kv.Value.TypeCode,
+                        financialSite = kv.Value.FinSite,
+                        lorryCode = kv.Value.Lorry,
+                        yearMonth = kv.Value.YearMonth,
+                        lastSequence = kv.Value.MaxSeq
+                    }).ToList();
                 }
 
-                var result = prefixes.Select(p => {
-                    string pfx = p.Key;
-                    string typeCode = pfx.Length >= 2 ? (pfx[1] == 'C' ? "CRN" : (pfx[1] == 'R' ? "RTN" : "INV")) : "INV";
-                    string ym = pfx.Length >= 4 ? pfx.Substring(pfx.Length - 4) : "";
-                    string middle = pfx.Length > 6 ? pfx.Substring(2, pfx.Length - 6) : "";
+                if (_snapshotService != null)
+                {
+                    var schemaName = ResolveSchemaName();
+                    var payload = await _snapshotService.GetOrUpdateCachedPayloadAsync(
+                        $"doc_sequences_{schemaName}_{(string.IsNullOrWhiteSpace(cleanSite) ? "ALL" : cleanSite)}",
+                        TimeSpan.FromSeconds(60),
+                        BuildSequencesAsync);
+                    return ServeCachedPayloadResult(payload);
+                }
 
-                    string finSite = middle;
-                    string lorry = "00";
-                    var match = System.Text.RegularExpressions.Regex.Match(middle, @"^([A-Za-z]+)(\d+)$");
-                    if (match.Success)
-                    {
-                        finSite = match.Groups[1].Value;
-                        lorry = match.Groups[2].Value;
-                    }
-
-                    return new
-                    {
-                        prefix = pfx,
-                        docType = typeCode,
-                        financialSite = finSite,
-                        lorryCode = lorry,
-                        yearMonth = ym,
-                        lastSequence = p.Value
-                    };
-                }).ToList();
-
+                var result = await BuildSequencesAsync();
                 return Ok(result);
             }
             catch (Exception ex)

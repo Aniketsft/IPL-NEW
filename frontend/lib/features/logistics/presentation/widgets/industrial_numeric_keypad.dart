@@ -26,47 +26,50 @@ class IndustrialNumericKeypad extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
+    final Color defaultBg = isDark ? const Color(0xFF2A2E39) : Colors.grey.shade200;
+    final Color defaultFg = isDark ? Colors.white : Colors.black87;
+    final Color borderColor = isDark ? Colors.white12 : Colors.black.withOpacity(0.08);
+
     Widget buildKey(String label, {VoidCallback? onTap, IconData? icon, Color? color}) {
+      final bg = color ?? defaultBg;
+      final fg = color != null ? Colors.white : defaultFg;
       return Expanded(
-        child: Container(
-          height: 48,
-          margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              backgroundColor: color ?? (isDark ? const Color(0xFF2A2E39) : Colors.grey.shade200),
-              foregroundColor: isDark ? Colors.white : Colors.black87,
-              elevation: 0,
-              padding: EdgeInsets.zero,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: BorderSide(
-                  color: isDark ? Colors.white12 : Colors.black.withOpacity(0.08),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Material(
+            color: bg,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+              side: BorderSide(color: borderColor),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              splashFactory: NoSplash.splashFactory,
+              highlightColor: isDark ? Colors.white12 : Colors.black12,
+              child: SizedBox(
+                height: 48,
+                child: Center(
+                  child: icon != null
+                      ? Icon(icon, size: 24, color: fg)
+                      : Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            color: fg,
+                          ),
+                        ),
                 ),
               ),
             ),
-            onPressed: onTap,
-            child: icon != null
-                ? Icon(
-                    icon,
-                    size: 24,
-                    color: color != null ? Colors.white : (isDark ? Colors.white : Colors.black87),
-                  )
-                : Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : Colors.black87,
-                    ),
-                  ),
           ),
         ),
       );
     }
 
-    return Column(
+    return RepaintBoundary(
+      child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         // Collapsible Handle / Toggle Bar
@@ -149,6 +152,7 @@ class IndustrialNumericKeypad extends StatelessWidget {
               : const SizedBox(height: 4),
         ),
       ],
+      ),
     );
   }
 }

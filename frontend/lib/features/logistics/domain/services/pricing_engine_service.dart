@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart';
-import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:intl/intl.dart';
 import 'package:enterprise_auth_mobile/core/secure_storage_service.dart';
@@ -38,9 +37,25 @@ class _CandidateRuleEval {
 class PricingEngineService {
   final LocalDatabaseHelper _dbHelper = LocalDatabaseHelper.instance;
 
+  /// Gate verbose 60-line ASCII matrix logging (off by default to prevent debug logcat stalls on tablets).
+  static bool verbosePricingLogs = false;
+
+  static int _cachedTodayDayKey = -1;
+  static String _cachedTodayStr = '';
+
+  static String _getTodayStr() {
+    final now = DateTime.now();
+    final dayKey = now.year * 10000 + now.month * 100 + now.day;
+    if (dayKey != _cachedTodayDayKey) {
+      _cachedTodayDayKey = dayKey;
+      _cachedTodayStr = DateFormat('yyyy-MM-dd').format(now);
+    }
+    return _cachedTodayStr;
+  }
+
   /// In-memory cache of raw candidate X3 rules for a given (customer, sku, siteCode, isFacility).
   /// Candidate rules from SQLite are strictly independent of quantity; quantity brackets
-  /// and FOC tiers are evaluated in memory against these exact X3 rows.
+  /// and FOC tiers are evaluated synchronously in memory against these exact X3 rows.
   static final Map<String, List<Map<String, dynamic>>> _candidateRulesCache = {};
   static const int _maxCacheEntries = 200;
 
@@ -70,6 +85,77 @@ class PricingEngineService {
     return double.tryParse(v.toString().trim()) ?? fallback;
   }
 
+  static String _buildCacheKey({
+    required bool isFacility,
+    required String customerCode,
+    required String bcgcod,
+    required String tsccod,
+    required String customerBpcsho,
+    required String sku,
+    required String effectiveSite,
+  }) {
+    if (isFacility) {
+      return 'FACILITY|$customerCode|$sku|$effectiveSite|$customerBpcsho';
+    }
+    return 'COMMERCIAL|$customerCode|$sku|$effectiveSite|$bcgcod|$tsccod|$customerBpcsho';
+  }
+
+  /// Evaluates price, discount, and FOC tiers 100% synchronously from the in-memory
+  /// candidate-rule cache (< 0.2 ms). Returns `null` on cold cache miss so the caller
+  /// can fall back to the async [resolvePrice] method once.
+  PricingResult? resolvePriceSyncFromCache({
+    required String customerCode,
+    required String bcgcod,
+    required String tsccod,
+    String? bpcsho,
+    int? facilityFlag,
+    required String sku,
+    required double qty,
+    String? siteCode,
+  }) {
+    final String customerBpcsho = (bpcsho ?? '').trim();
+    final String effectiveSite = (siteCode ?? '').trim();
+    final bool isFacility = (facilityFlag == 2) || (bcgcod.trim().toUpperCase() == 'INTER');
+    final String cacheKey = _buildCacheKey(
+      isFacility: isFacility,
+      customerCode: customerCode,
+      bcgcod: bcgcod,
+      tsccod: tsccod,
+      customerBpcsho: customerBpcsho,
+      sku: sku,
+      effectiveSite: effectiveSite,
+    );
+
+    final cachedRows = _candidateRulesCache[cacheKey];
+    if (cachedRows == null) return null;
+
+    final String todayStr = _getTodayStr();
+    if (isFacility) {
+      return _evaluateFacilityRules(
+        cachedRows,
+        customerCode: customerCode,
+        bcgcod: bcgcod,
+        effectiveSite: effectiveSite,
+        facilityFlag: facilityFlag,
+        sku: sku,
+        qty: qty,
+        todayStr: todayStr,
+      );
+    }
+    return _evaluateCommercialRules(
+      cachedRows,
+      customerCode: customerCode,
+      bcgcod: bcgcod,
+      tsccod: tsccod,
+      customerBpcsho: customerBpcsho,
+      effectiveSite: effectiveSite,
+      facilityFlag: facilityFlag,
+      sku: sku,
+      qty: qty,
+      todayStr: todayStr,
+    );
+  }
+
   Future<PricingResult> resolvePrice({
     required String customerCode,
     required String bcgcod,
@@ -82,8 +168,7 @@ class PricingEngineService {
     Database? database,
     bool forceRefresh = false,
   }) async {
-    final db = database ?? await _dbHelper.database;
-    final String todayStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final String todayStr = _getTodayStr();
     final String customerBpcsho = (bpcsho ?? '').trim();
     final String effectiveSite = ((siteCode != null && siteCode.isNotEmpty)
         ? siteCode
@@ -93,16 +178,30 @@ class PricingEngineService {
     // Condition: If Customer BETFCY_0 == 2 OR BCGCOD == 'INTER'.
     // Action: Bypass standard logic. Query the local matrix strictly for Price List T40.
     final bool isFacility = (facilityFlag == 2) || (bcgcod.trim().toUpperCase() == 'INTER');
+    final String cacheKey = _buildCacheKey(
+      isFacility: isFacility,
+      customerCode: customerCode,
+      bcgcod: bcgcod,
+      tsccod: tsccod,
+      customerBpcsho: customerBpcsho,
+      sku: sku,
+      effectiveSite: effectiveSite,
+    );
+
     if (isFacility) {
-      final String cacheKey = 'FACILITY|$customerCode|$sku|$effectiveSite|$customerBpcsho';
       List<Map<String, dynamic>> t40Results;
       if (!forceRefresh && _candidateRulesCache.containsKey(cacheKey)) {
         t40Results = _candidateRulesCache[cacheKey]!;
       } else {
+        final db = database ?? await _dbHelper.database;
         t40Results = await db.rawQuery('''
-        SELECT * FROM ${LocalDatabaseHelper.tablePriceLists}
-        WHERE pliCode = 'T40'
-          AND (
+        WITH cand AS (
+          SELECT * FROM ${LocalDatabaseHelper.tablePriceLists} WHERE pliCode = 'T40' AND matchKey2 = ?
+          UNION
+          SELECT * FROM ${LocalDatabaseHelper.tablePriceLists} WHERE pliCode = 'T40' AND matchKey1 = ?
+        )
+        SELECT * FROM cand
+        WHERE (
             (fld0 = 'FCY' AND fld1 = 'ITMREF' AND (
                matchKey1 = ? OR ? LIKE matchKey1 || '%' OR
                matchKey1 = ? OR ? LIKE matchKey1 || '%'
@@ -113,6 +212,8 @@ class PricingEngineService {
           )
         ORDER BY priority ASC, reasonType ASC, basePrice ASC
       ''', [
+        sku,
+        sku,
         effectiveSite, effectiveSite, customerCode, customerCode, sku,
         customerCode, customerCode, sku,
         customerBpcsho, customerBpcsho, sku,
@@ -121,6 +222,102 @@ class PricingEngineService {
         _cachePut(cacheKey, t40Results);
       }
 
+      return _evaluateFacilityRules(
+        t40Results,
+        customerCode: customerCode,
+        bcgcod: bcgcod,
+        effectiveSite: effectiveSite,
+        facilityFlag: facilityFlag,
+        sku: sku,
+        qty: qty,
+        todayStr: todayStr,
+      );
+    }
+
+    // Step 2: Pre-Filtering (Eligibility) for Standard Commercial Customers
+    List<Map<String, dynamic>> results;
+    if (!forceRefresh && _candidateRulesCache.containsKey(cacheKey)) {
+      results = _candidateRulesCache[cacheKey]!;
+    } else {
+      final db = database ?? await _dbHelper.database;
+      // Indexed candidate pre-fetch via idx_pl_mk2, idx_pl_mk1, and partial idx_pl_no_fld1
+      // avoids full-table scan across encrypted SQLCipher pages while preserving 100% exact rule matching.
+      results = await db.rawQuery('''
+      WITH cand AS (
+        SELECT * FROM ${LocalDatabaseHelper.tablePriceLists} WHERE matchKey2 = ?
+        UNION
+        SELECT * FROM ${LocalDatabaseHelper.tablePriceLists} WHERE matchKey1 = ?
+        UNION
+        SELECT * FROM ${LocalDatabaseHelper.tablePriceLists} WHERE fld1 IS NULL OR fld1 = ''
+      )
+      SELECT * FROM cand
+      WHERE pliCode != 'T40'
+        AND (
+          (UPPER(TRIM(fld0)) = 'BCGCOD' AND UPPER(TRIM(fld1)) = 'ITMREF' AND matchKey1 = ? AND matchKey2 = ?)
+          OR (UPPER(TRIM(fld0)) = 'TSCCOD' AND UPPER(TRIM(fld1)) = 'ITMREF' AND matchKey1 = ? AND matchKey2 = ?)
+          OR (UPPER(TRIM(fld0)) = 'BPCNUM' AND UPPER(TRIM(fld1)) = 'ITMREF' AND (matchKey1 = ? OR ? LIKE matchKey1 || '%') AND matchKey2 = ?)
+          OR (UPPER(TRIM(fld0)) = 'BPCSHO' AND UPPER(TRIM(fld1)) = 'ITMREF' AND (matchKey1 = ? OR matchKey1 = ?) AND matchKey2 = ?)
+          OR (UPPER(TRIM(fld0)) IN ('SALFCY', 'STOFCY', 'FCY') AND UPPER(TRIM(fld1)) = 'ITMREF' AND (matchKey1 = ? OR ? LIKE matchKey1 || '%') AND matchKey2 = ?)
+          OR (UPPER(TRIM(fld0)) = 'ITMREF' AND (fld1 IS NULL OR TRIM(fld1) = '') AND matchKey1 = ?)
+          OR (UPPER(TRIM(fld0)) = 'BPCNUM' AND (fld1 IS NULL OR TRIM(fld1) = '') AND (matchKey1 = ? OR ? LIKE matchKey1 || '%'))
+          OR (UPPER(TRIM(fld0)) = 'BPCSHO' AND (fld1 IS NULL OR TRIM(fld1) = '') AND (matchKey1 = ? OR matchKey1 = ?))
+          OR (UPPER(TRIM(fld0)) IN ('SALFCY', 'STOFCY', 'FCY') AND (fld1 IS NULL OR TRIM(fld1) = '') AND (matchKey1 = ? OR ? LIKE matchKey1 || '%'))
+          OR (UPPER(TRIM(fld0)) = 'BCGCOD' AND (fld1 IS NULL OR TRIM(fld1) = '') AND matchKey1 = ?)
+          OR (UPPER(TRIM(fld0)) = 'TSCCOD' AND (fld1 IS NULL OR TRIM(fld1) = '') AND matchKey1 = ?)
+          OR (UPPER(TRIM(fld0)) = 'ITMREF' AND UPPER(TRIM(fld1)) = 'BCGCOD' AND matchKey1 = ? AND matchKey2 = ?)
+          OR (UPPER(TRIM(fld0)) = 'ITMREF' AND UPPER(TRIM(fld1)) = 'TSCCOD' AND matchKey1 = ? AND matchKey2 = ?)
+          OR (UPPER(TRIM(fld0)) = 'ITMREF' AND UPPER(TRIM(fld1)) = 'BPCNUM' AND matchKey1 = ? AND (matchKey2 = ? OR ? LIKE matchKey2 || '%'))
+          OR (UPPER(TRIM(fld0)) = 'ITMREF' AND UPPER(TRIM(fld1)) = 'BPCSHO' AND matchKey1 = ? AND (matchKey2 = ? OR matchKey2 = ?))
+          OR (UPPER(TRIM(fld0)) = 'ITMREF' AND UPPER(TRIM(fld1)) IN ('SALFCY', 'STOFCY', 'FCY') AND matchKey1 = ? AND (matchKey2 = ? OR ? LIKE matchKey2 || '%'))
+        )
+      ORDER BY priority ASC, reasonType ASC, basePrice ASC, discountPct DESC, discountAmt DESC
+    ''', [
+      sku,
+      sku,
+      bcgcod, sku,
+      tsccod, sku,
+      customerCode, customerCode, sku,
+      customerBpcsho, customerCode, sku,
+      effectiveSite, effectiveSite, sku,
+      sku,
+      customerCode, customerCode,
+      customerBpcsho, customerCode,
+      effectiveSite, effectiveSite,
+      bcgcod,
+      tsccod,
+      sku, bcgcod,
+      sku, tsccod,
+      sku, customerCode, customerCode,
+      sku, customerBpcsho, customerCode,
+      sku, effectiveSite, effectiveSite,
+    ]);
+      _cachePut(cacheKey, results);
+    }
+
+    return _evaluateCommercialRules(
+      results,
+      customerCode: customerCode,
+      bcgcod: bcgcod,
+      tsccod: tsccod,
+      customerBpcsho: customerBpcsho,
+      effectiveSite: effectiveSite,
+      facilityFlag: facilityFlag,
+      sku: sku,
+      qty: qty,
+      todayStr: todayStr,
+    );
+  }
+
+  PricingResult _evaluateFacilityRules(
+    List<Map<String, dynamic>> t40Results, {
+    required String customerCode,
+    required String bcgcod,
+    required String effectiveSite,
+    required int? facilityFlag,
+    required String sku,
+    required double qty,
+    required String todayStr,
+  }) {
       Map<String, dynamic>? winningT40Row;
       PricingResult? facilityResult;
 
@@ -186,7 +383,7 @@ class PricingEngineService {
       }
 
       final finalResult = facilityResult ?? PricingResult.empty();
-      if (kDebugMode) {
+      if (kDebugMode && verbosePricingLogs) {
         _printFacilityMatrix(
           customerCode: customerCode,
           bcgcod: bcgcod,
@@ -201,63 +398,26 @@ class PricingEngineService {
         );
       }
 
-      // Facility customer must have T40 rule; if none found, return empty
       return finalResult;
-    }
+  }
 
-    // Step 2: Pre-Filtering (Eligibility) for Standard Commercial Customers
-    final String cacheKey = 'COMMERCIAL|$customerCode|$sku|$effectiveSite|$bcgcod|$tsccod|$customerBpcsho';
-    List<Map<String, dynamic>> results;
-    if (!forceRefresh && _candidateRulesCache.containsKey(cacheKey)) {
-      results = _candidateRulesCache[cacheKey]!;
-    } else {
-      results = await db.rawQuery('''
-      SELECT * FROM ${LocalDatabaseHelper.tablePriceLists}
-      WHERE pliCode != 'T40'
-        AND (
-          (UPPER(TRIM(fld0)) = 'BCGCOD' AND UPPER(TRIM(fld1)) = 'ITMREF' AND matchKey1 = ? AND matchKey2 = ?)
-          OR (UPPER(TRIM(fld0)) = 'TSCCOD' AND UPPER(TRIM(fld1)) = 'ITMREF' AND matchKey1 = ? AND matchKey2 = ?)
-          OR (UPPER(TRIM(fld0)) = 'BPCNUM' AND UPPER(TRIM(fld1)) = 'ITMREF' AND (matchKey1 = ? OR ? LIKE matchKey1 || '%') AND matchKey2 = ?)
-          OR (UPPER(TRIM(fld0)) = 'BPCSHO' AND UPPER(TRIM(fld1)) = 'ITMREF' AND (matchKey1 = ? OR matchKey1 = ?) AND matchKey2 = ?)
-          OR (UPPER(TRIM(fld0)) IN ('SALFCY', 'STOFCY', 'FCY') AND UPPER(TRIM(fld1)) = 'ITMREF' AND (matchKey1 = ? OR ? LIKE matchKey1 || '%') AND matchKey2 = ?)
-          OR (UPPER(TRIM(fld0)) = 'ITMREF' AND (fld1 IS NULL OR TRIM(fld1) = '') AND matchKey1 = ?)
-          OR (UPPER(TRIM(fld0)) = 'BPCNUM' AND (fld1 IS NULL OR TRIM(fld1) = '') AND (matchKey1 = ? OR ? LIKE matchKey1 || '%'))
-          OR (UPPER(TRIM(fld0)) = 'BPCSHO' AND (fld1 IS NULL OR TRIM(fld1) = '') AND (matchKey1 = ? OR matchKey1 = ?))
-          OR (UPPER(TRIM(fld0)) IN ('SALFCY', 'STOFCY', 'FCY') AND (fld1 IS NULL OR TRIM(fld1) = '') AND (matchKey1 = ? OR ? LIKE matchKey1 || '%'))
-          OR (UPPER(TRIM(fld0)) = 'BCGCOD' AND (fld1 IS NULL OR TRIM(fld1) = '') AND matchKey1 = ?)
-          OR (UPPER(TRIM(fld0)) = 'TSCCOD' AND (fld1 IS NULL OR TRIM(fld1) = '') AND matchKey1 = ?)
-          OR (UPPER(TRIM(fld0)) = 'ITMREF' AND UPPER(TRIM(fld1)) = 'BCGCOD' AND matchKey1 = ? AND matchKey2 = ?)
-          OR (UPPER(TRIM(fld0)) = 'ITMREF' AND UPPER(TRIM(fld1)) = 'TSCCOD' AND matchKey1 = ? AND matchKey2 = ?)
-          OR (UPPER(TRIM(fld0)) = 'ITMREF' AND UPPER(TRIM(fld1)) = 'BPCNUM' AND matchKey1 = ? AND (matchKey2 = ? OR ? LIKE matchKey2 || '%'))
-          OR (UPPER(TRIM(fld0)) = 'ITMREF' AND UPPER(TRIM(fld1)) = 'BPCSHO' AND matchKey1 = ? AND (matchKey2 = ? OR matchKey2 = ?))
-          OR (UPPER(TRIM(fld0)) = 'ITMREF' AND UPPER(TRIM(fld1)) IN ('SALFCY', 'STOFCY', 'FCY') AND matchKey1 = ? AND (matchKey2 = ? OR ? LIKE matchKey2 || '%'))
-        )
-      ORDER BY priority ASC, reasonType ASC, basePrice ASC, discountPct DESC, discountAmt DESC
-    ''', [
-      bcgcod, sku,
-      tsccod, sku,
-      customerCode, customerCode, sku,
-      customerBpcsho, customerCode, sku,
-      effectiveSite, effectiveSite, sku,
-      sku,
-      customerCode, customerCode,
-      customerBpcsho, customerCode,
-      effectiveSite, effectiveSite,
-      bcgcod,
-      tsccod,
-      sku, bcgcod,
-      sku, tsccod,
-      sku, customerCode, customerCode,
-      sku, customerBpcsho, customerCode,
-      sku, effectiveSite, effectiveSite,
-    ]);
-      _cachePut(cacheKey, results);
-    }
-
-    final List<_CandidateRuleEval>? candidateLogs = kDebugMode ? <_CandidateRuleEval>[] : null;
+  PricingResult _evaluateCommercialRules(
+    List<Map<String, dynamic>> results, {
+    required String customerCode,
+    required String bcgcod,
+    required String tsccod,
+    required String customerBpcsho,
+    required String effectiveSite,
+    required int? facilityFlag,
+    required String sku,
+    required double qty,
+    required String todayStr,
+  }) {
+    final bool logMatrix = kDebugMode && verbosePricingLogs;
+    final List<_CandidateRuleEval>? candidateLogs = logMatrix ? <_CandidateRuleEval>[] : null;
 
     if (results.isEmpty) {
-      if (kDebugMode) {
+      if (logMatrix) {
         _printCommercialMatrix(
           customerCode: customerCode,
           bcgcod: bcgcod,
@@ -432,7 +592,7 @@ class PricingEngineService {
       final bool isPriceRule = (ruleType == 2) || (ruleType == 0 && basePrice > 0);
       final bool isDiscountRule = (ruleType == 1) || (ruleType == 0 && basePrice == 0 && (discountPct > 0 || discountAmt > 0 || hasFoc));
 
-      final List<String>? matchStatuses = kDebugMode ? <String>[] : null;
+      final List<String>? matchStatuses = logMatrix ? <String>[] : null;
 
       // 1. Evaluate Base Price (PRIPRO = 2)
       if (isPriceRule && basePrice > 0) {
@@ -540,7 +700,7 @@ class PricingEngineService {
 
     // A valid base price is mandatory (discount-only matches without a base price cannot form an invoice line).
     if (bestBasePrice == null) {
-      if (kDebugMode) {
+      if (logMatrix) {
         _printCommercialMatrix(
           customerCode: customerCode,
           bcgcod: bcgcod,
@@ -623,7 +783,7 @@ class PricingEngineService {
       focQuantity: finalFocQty,
     );
 
-    if (kDebugMode) {
+    if (logMatrix) {
       _printCommercialMatrix(
         customerCode: customerCode,
         bcgcod: bcgcod,

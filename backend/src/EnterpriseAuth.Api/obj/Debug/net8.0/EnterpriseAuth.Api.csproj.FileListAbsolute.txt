@@ -692,3 +692,4 @@ C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\s
 C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\scratch\test_build\EnterpriseAuth.Api.runtimeconfig.json
 C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\scratch\test_build\EnterpriseAuth.Api.dll
 C:\Users\Aniket\.gemini\antigravity\brain\4cee7673-276c-4497-b48b-e52a46a40508\scratch\test_build\EnterpriseAuth.Api.pdb
+D:\enterprise_auth_system\backend\src\EnterpriseAuth.Api\bin\Debug\net8.0\appsettings.Production.template.json

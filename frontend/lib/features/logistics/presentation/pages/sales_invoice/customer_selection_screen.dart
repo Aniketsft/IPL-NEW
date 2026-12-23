@@ -345,7 +345,7 @@ class _CustomerSelectionScreenState extends State<CustomerSelectionScreen> {
       body: Column(
         children: [
           StandardFilter(
-            autofocus: false,
+            autofocus: true,
             focusNode: _searchFocusNode,
             onApply: _fetchCustomers,
             searchController: _searchController,

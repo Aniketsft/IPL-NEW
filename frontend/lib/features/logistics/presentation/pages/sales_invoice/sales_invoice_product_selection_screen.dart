@@ -49,8 +49,9 @@ class _SalesInvoiceProductSelectionScreenState
   bool _isInit = false;
   SharedPreferences? _prefs;
 
-  List<SalesInvoiceProductModel> _allLorryProducts = [];
-  List<SalesInvoiceProductModel> _products = [];
+  List<({SalesInvoiceProductModel product, String searchBlob, String statusCode})> _indexedProducts = const [];
+  final ValueNotifier<List<SalesInvoiceProductModel>> _filteredProductsNotifier =
+      ValueNotifier<List<SalesInvoiceProductModel>>(const []);
   bool _isLoading = false;
   final ScrollController _scrollController = ScrollController();
   int _fetchGeneration = 0;
@@ -212,6 +213,7 @@ class _SalesInvoiceProductSelectionScreenState
 
   @override
   void dispose() {
+    _filteredProductsNotifier.dispose();
     _scrollController.dispose();
     _searchController.dispose();
     _searchFocusNode.dispose();
@@ -270,9 +272,8 @@ class _SalesInvoiceProductSelectionScreenState
     await _loadLorryCatalog(scopeOverride: scope);
   }
 
-  void _savePrefs() {
+  void _saveFilterPrefs() {
     if (_prefs != null) {
-      _prefs!.setString('si_product_search', _searchController.text);
       _prefs!.setString('si_product_stock_filter', _stockFilter);
       _prefs!.remove('si_product_warehouse');
     }
@@ -293,8 +294,17 @@ class _SalesInvoiceProductSelectionScreenState
       );
       if (!mounted || gen != _fetchGeneration) return;
       _lorryScope = scope;
-      _allLorryProducts = catalog;
-      _applyInMemoryFilter(savePrefs: false);
+      // Pre-compute lowercase search blobs & status codes ONCE per catalog load (< 1 ms filtering per tap)
+      _indexedProducts = catalog
+          .map(
+            (p) => (
+              product: p,
+              searchBlob: '${p.name}\t${p.sku}\t${p.barcode}'.toLowerCase(),
+              statusCode: StockStatus.fromCode(p.stockStatus).code,
+            ),
+          )
+          .toList(growable: false);
+      _applyInMemoryFilter(savePrefs: false, notifyLoadingDone: true);
     } catch (e) {
       if (!mounted || gen != _fetchGeneration) return;
       setState(() => _isLoading = false);
@@ -303,34 +313,29 @@ class _SalesInvoiceProductSelectionScreenState
     }
   }
 
-  void _applyInMemoryFilter({bool savePrefs = true}) {
-    if (savePrefs) _savePrefs();
+  void _applyInMemoryFilter({bool savePrefs = false, bool notifyLoadingDone = false}) {
+    if (savePrefs) _saveFilterPrefs();
     final q = _searchController.text.trim().toLowerCase();
     final statusFilter = _statusFilter.trim().toUpperCase();
     final stockFilter = _stockFilter;
 
     final List<SalesInvoiceProductModel> filtered = [];
-    for (final p in _allLorryProducts) {
+    for (final entry in _indexedProducts) {
       if (statusFilter.isNotEmpty && statusFilter != 'ALL') {
-        final code = StockStatus.fromCode(p.stockStatus).code;
-        if (code != statusFilter) continue;
+        if (entry.statusCode != statusFilter) continue;
       }
-      if (stockFilter == 'in stock' && p.stockQty <= 0) continue;
-      if (stockFilter == 'out of stock' && p.stockQty > 0) continue;
-      if (q.isNotEmpty) {
-        final matchesName = p.name.toLowerCase().contains(q);
-        final matchesSku = p.sku.toLowerCase().contains(q);
-        final matchesBarcode = p.barcode.isNotEmpty && p.barcode.toLowerCase().contains(q);
-        if (!matchesName && !matchesSku && !matchesBarcode) continue;
-      }
-      filtered.add(p);
+      if (stockFilter == 'in stock' && entry.product.stockQty <= 0) continue;
+      if (stockFilter == 'out of stock' && entry.product.stockQty > 0) continue;
+      if (q.isNotEmpty && !entry.searchBlob.contains(q)) continue;
+      filtered.add(entry.product);
     }
 
     if (!mounted) return;
-    setState(() {
-      _products = filtered;
-      _isLoading = false;
-    });
+    // Update ONLY the product list via ValueNotifier (avoids rebuilding keypad, header, and cart bar on every tap)
+    _filteredProductsNotifier.value = filtered;
+    if (notifyLoadingDone && _isLoading) {
+      setState(() => _isLoading = false);
+    }
     if (_scrollController.hasClients && _scrollController.offset > 0) {
       _scrollController.jumpTo(0);
     }
@@ -455,7 +460,7 @@ class _SalesInvoiceProductSelectionScreenState
                       : (isDark ? Colors.white54 : Colors.black45),
                 ),
               ),
-              onApply: _applyInMemoryFilter,
+              onApply: () => _applyInMemoryFilter(savePrefs: true),
               searchController: _searchController,
               onSearchChanged: (val) => _applyInMemoryFilter(),
             hasActiveFilters:
@@ -466,7 +471,7 @@ class _SalesInvoiceProductSelectionScreenState
                 _stockFilter = 'all';
                 _statusFilter = 'ALL';
               });
-              _applyInMemoryFilter();
+              _applyInMemoryFilter(savePrefs: true);
             },
             filterBuilder: (context, setModalState) {
               final scope = _lorryScope;
@@ -690,30 +695,36 @@ class _SalesInvoiceProductSelectionScreenState
               );
             },
           ),
-          // Product List
+          // Product List (isolated via ValueListenableBuilder so keystrokes never rebuild header/keypad)
           Expanded(
-            child: _products.isEmpty && _isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : _products.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(
-                        _lorryScope != null && !_lorryScope!.isAssigned
-                            ? 'This tablet is not assigned to a lorry.\nAssign a lorry in Tablet Fleet and sync online stock.'
-                            : 'No products found in lorry ${_lorryScope?.lorryCode ?? ''}.',
-                        textAlign: TextAlign.center,
+            child: RepaintBoundary(
+              child: ValueListenableBuilder<List<SalesInvoiceProductModel>>(
+                valueListenable: _filteredProductsNotifier,
+                builder: (context, products, _) {
+                  if (products.isEmpty && _isLoading) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (products.isEmpty) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          _lorryScope != null && !_lorryScope!.isAssigned
+                              ? 'This tablet is not assigned to a lorry.\nAssign a lorry in Tablet Fleet and sync online stock.'
+                              : 'No products found in lorry ${_lorryScope?.lorryCode ?? ''}.',
+                          textAlign: TextAlign.center,
+                        ),
                       ),
-                    ),
-                  )
-                : ListView.separated(
+                    );
+                  }
+                  return ListView.separated(
                     controller: _scrollController,
                     padding: const EdgeInsets.all(8),
-                    itemCount: _products.length,
+                    itemCount: products.length,
                     separatorBuilder: (context, index) =>
                         const SizedBox(height: 8),
                     itemBuilder: (context, index) {
-                      final product = _products[index];
+                      final product = products[index];
                       return _buildProductCard(
                         context,
                         product,
@@ -722,42 +733,47 @@ class _SalesInvoiceProductSelectionScreenState
                         isReturnMode: isReturnMode,
                       );
                     },
-                  ),
+                  );
+                },
+              ),
+            ),
           ),
           // Industrial Numeric Keypad (shown when not using system keyboard)
           if (!_useSystemKeyboard)
-            IndustrialNumericKeypad(
-              isExpanded: _isKeypadExpanded,
-              onToggleExpanded: () {
-                setState(() {
-                  _isKeypadExpanded = !_isKeypadExpanded;
-                });
-              },
-              onDigitPressed: (digit) {
-                final newText = _searchController.text + digit;
-                _searchController.value = TextEditingValue(
-                  text: newText,
-                  selection: TextSelection.collapsed(offset: newText.length),
-                );
-                _applyInMemoryFilter();
-              },
-              onClear: () {
-                _searchController.clear();
-                _applyInMemoryFilter();
-              },
-              onBackspace: () {
-                if (_searchController.text.isNotEmpty) {
-                  final newText = _searchController.text.substring(
-                    0,
-                    _searchController.text.length - 1,
-                  );
+            RepaintBoundary(
+              child: IndustrialNumericKeypad(
+                isExpanded: _isKeypadExpanded,
+                onToggleExpanded: () {
+                  setState(() {
+                    _isKeypadExpanded = !_isKeypadExpanded;
+                  });
+                },
+                onDigitPressed: (digit) {
+                  final newText = _searchController.text + digit;
                   _searchController.value = TextEditingValue(
                     text: newText,
                     selection: TextSelection.collapsed(offset: newText.length),
                   );
                   _applyInMemoryFilter();
-                }
-              },
+                },
+                onClear: () {
+                  _searchController.clear();
+                  _applyInMemoryFilter();
+                },
+                onBackspace: () {
+                  if (_searchController.text.isNotEmpty) {
+                    final newText = _searchController.text.substring(
+                      0,
+                      _searchController.text.length - 1,
+                    );
+                    _searchController.value = TextEditingValue(
+                      text: newText,
+                      selection: TextSelection.collapsed(offset: newText.length),
+                    );
+                    _applyInMemoryFilter();
+                  }
+                },
+              ),
             ),
         ],
       ),

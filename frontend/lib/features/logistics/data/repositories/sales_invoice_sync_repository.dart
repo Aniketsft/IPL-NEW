@@ -984,11 +984,25 @@ class SalesInvoiceSyncRepository {
         debugPrint('⚠️ WARNING: Fetching price lists from INLDRYRUN schema. Ensure the correct schema is configured in app settings. Prices may not reflect production rules.');
       }
 
+      final schemaKey = schema.trim().toUpperCase();
+      final facilitiesEtagKey = 'etag_facilities_$schemaKey';
+      final taxMatrixEtagKey = 'etag_tax_matrix_$schemaKey';
+      final taxRatesEtagKey = 'etag_tax_rates_$schemaKey';
+      final repsEtagKey = 'etag_salesreps_${schemaKey}_$effectiveSiteKey';
+      final reasonsEtagKey = 'etag_cn_reasons_$schemaKey';
+      final banksEtagKey = 'etag_banks_$schemaKey';
+      final salesExtrasEtagKey = 'etag_sales_extras_${schemaKey}_$effectiveSiteKey';
+      final docSeqEtagKey = 'etag_doc_sequences_${schemaKey}_$effectiveSiteKey';
+
       // Step 1/7: Facilities & site context
       onProgress?.call('Step 1/7: Loading facilities & site configuration...');
       debugPrint('Sync: Downloading Sage X3 facility mappings first to align financial and shipping sites...');
-      final facilitiesResp = await safeGet('SalesInvoice/facilities', label: 'Facilities');
-      if (facilitiesResp != null && facilitiesResp.data is List) {
+      final facilitiesResp = await safeGet(
+        'SalesInvoice/facilities',
+        label: 'Facilities',
+        etagKey: facilitiesEtagKey,
+      );
+      if (facilitiesResp != null && facilitiesResp.statusCode != 304 && facilitiesResp.data is List) {
         final rawFacilities = facilitiesResp.data as List<dynamic>;
         if (rawFacilities.isNotEmpty) {
           await LocalDatabaseHelper.instance.refreshFacilities(rawFacilities);
@@ -1017,18 +1031,18 @@ class SalesInvoiceSyncRepository {
         x3Params['sitecode'] = siteCtx.financialSiteCode;
       }
 
-      // Step 2/7: Lightweight metadata & sales-extras (replaces heavy Sync/refresh)
+      // Step 2/7: Lightweight metadata & sales-extras (cached with ETag/304)
       onProgress?.call('Step 2/7: Syncing sales orders, tax & settings...');
       debugPrint('Sync: Step 2/7 - Downloading lightweight metadata & sales orders...');
       {
         final metaResults = await Future.wait([
-          safeGet('SalesInvoice/tax-determinations', label: 'Tax Determinations'),
-          safeGet('SalesInvoice/tax-rates', label: 'Tax Rates'),
-          safeGet('SalesInvoice/salesreps', queryParameters: siteCtx.financialSiteCode.isNotEmpty ? {'siteCode': siteCtx.financialSiteCode} : null, label: 'Sales Reps'),
-          safeGet('SalesInvoice/credit-note-reasons', label: 'Credit Note Reasons'),
-          safeGet('SalesInvoice/banks', label: 'Banks'),
-          safeGet('Sync/sales-extras', queryParameters: siteCtx.shippingSiteCode.isNotEmpty ? {'site': siteCtx.shippingSiteCode} : null, label: 'Sales Orders'),
-          safeGet('SalesInvoice/document-sequences', queryParameters: siteCtx.financialSiteCode.isNotEmpty ? {'siteCode': siteCtx.financialSiteCode} : null, label: 'Document Sequences'),
+          safeGet('SalesInvoice/tax-determinations', label: 'Tax Determinations', etagKey: taxMatrixEtagKey),
+          safeGet('SalesInvoice/tax-rates', label: 'Tax Rates', etagKey: taxRatesEtagKey),
+          safeGet('SalesInvoice/salesreps', queryParameters: siteCtx.financialSiteCode.isNotEmpty ? {'siteCode': siteCtx.financialSiteCode} : null, label: 'Sales Reps', etagKey: repsEtagKey),
+          safeGet('SalesInvoice/credit-note-reasons', label: 'Credit Note Reasons', etagKey: reasonsEtagKey),
+          safeGet('SalesInvoice/banks', label: 'Banks', etagKey: banksEtagKey),
+          safeGet('Sync/sales-extras', queryParameters: siteCtx.shippingSiteCode.isNotEmpty ? {'site': siteCtx.shippingSiteCode} : null, label: 'Sales Orders', etagKey: salesExtrasEtagKey),
+          safeGet('SalesInvoice/document-sequences', queryParameters: siteCtx.financialSiteCode.isNotEmpty ? {'siteCode': siteCtx.financialSiteCode} : null, label: 'Document Sequences', etagKey: docSeqEtagKey),
         ]);
 
         final taxMatrixResp = metaResults[0];
@@ -1039,21 +1053,27 @@ class SalesInvoiceSyncRepository {
         final salesExtrasResp = metaResults[5];
         final docSeqResp = metaResults[6];
 
-        if (taxMatrixResp != null && taxRatesResp != null) {
-          final taxMatrix = taxMatrixResp.data as List<dynamic>? ?? [];
-          final taxRates = taxRatesResp.data as List<dynamic>? ?? [];
-          await LocalDatabaseHelper.instance.refreshSalesInvoiceTaxData(taxMatrix, taxRates);
-          debugPrint('Sync: Synced ${taxMatrix.length} Tax Determinations and ${taxRates.length} Tax Rates.');
+        final List<dynamic>? updatedTaxMatrix =
+            (taxMatrixResp != null && taxMatrixResp.statusCode != 304 && taxMatrixResp.data is List)
+                ? (taxMatrixResp.data as List<dynamic>)
+                : null;
+        final List<dynamic>? updatedTaxRates =
+            (taxRatesResp != null && taxRatesResp.statusCode != 304 && taxRatesResp.data is List)
+                ? (taxRatesResp.data as List<dynamic>)
+                : null;
+        if (updatedTaxMatrix != null || updatedTaxRates != null) {
+          await LocalDatabaseHelper.instance.refreshSalesInvoiceTaxData(updatedTaxMatrix, updatedTaxRates);
+          debugPrint('Sync: Synced ${updatedTaxMatrix?.length ?? 0} Tax Determinations and ${updatedTaxRates?.length ?? 0} Tax Rates.');
         }
 
-        if (repsResp != null && repsResp.data is List) {
+        if (repsResp != null && repsResp.statusCode != 304 && repsResp.data is List) {
           final rawReps = repsResp.data as List<dynamic>;
           final repsList = rawReps.map((item) => Map<String, dynamic>.from(item as Map)).toList();
           await LocalDatabaseHelper.instance.upsertSalesReps(repsList);
           debugPrint('Sync: Synced ${repsList.length} Sales Reps.');
         }
 
-        if (reasonsResp != null && reasonsResp.data is List) {
+        if (reasonsResp != null && reasonsResp.statusCode != 304 && reasonsResp.data is List) {
           final rawReasons = reasonsResp.data as List<dynamic>;
           if (rawReasons.isNotEmpty) {
             await LocalDatabaseHelper.instance.refreshCreditNoteReasons(rawReasons);
@@ -1061,7 +1081,7 @@ class SalesInvoiceSyncRepository {
           }
         }
 
-        if (banksResp != null && banksResp.data is List) {
+        if (banksResp != null && banksResp.statusCode != 304 && banksResp.data is List) {
           final rawBanks = banksResp.data as List<dynamic>;
           if (rawBanks.isNotEmpty) {
             final banksList = rawBanks.map((item) => Map<String, dynamic>.from(item as Map)).toList();
@@ -1070,7 +1090,7 @@ class SalesInvoiceSyncRepository {
           }
         }
 
-        if (salesExtrasResp != null && salesExtrasResp.data is Map) {
+        if (salesExtrasResp != null && salesExtrasResp.statusCode != 304 && salesExtrasResp.data is Map) {
           final pkg = salesExtrasResp.data as Map<String, dynamic>;
           final rawOrders = pkg['orders'] as List<dynamic>? ?? [];
           final rawDetails = pkg['details'] as List<dynamic>? ?? [];
@@ -1097,12 +1117,10 @@ class SalesInvoiceSyncRepository {
           }
         }
 
-        if (docSeqResp != null && docSeqResp.data is List) {
+        if (docSeqResp != null && docSeqResp.statusCode != 304 && docSeqResp.data is List) {
           final rawDocSeqs = docSeqResp.data as List<dynamic>;
-          if (rawDocSeqs.isNotEmpty) {
-            await LocalDatabaseHelper.instance.syncDocumentSequencesHighWaterMark(rawDocSeqs);
-            debugPrint('Sync: Synced ${rawDocSeqs.length} Document Sequences high-water marks.');
-          }
+          await LocalDatabaseHelper.instance.syncDocumentSequencesHighWaterMark(rawDocSeqs);
+          debugPrint('Sync: Synced ${rawDocSeqs.length} Document Sequences high-water marks.');
         }
       }
       await Future.delayed(Duration.zero);

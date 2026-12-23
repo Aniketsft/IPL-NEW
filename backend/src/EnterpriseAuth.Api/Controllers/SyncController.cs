@@ -20,13 +20,19 @@ namespace EnterpriseAuth.Api.Controllers
     {
         private readonly ISyncRepository _syncRepository;
         private readonly ISiteContextResolver _siteResolver;
+        private readonly EnterpriseAuth.Api.Infrastructure.Features.SnapshotManagement.ISnapshotService? _snapshotService;
+        private readonly IX3SchemaProvider? _schemaProvider;
 
         public SyncController(
             ISyncRepository syncRepository,
-            ISiteContextResolver siteResolver)
+            ISiteContextResolver siteResolver,
+            EnterpriseAuth.Api.Infrastructure.Features.SnapshotManagement.ISnapshotService? snapshotService = null,
+            IX3SchemaProvider? schemaProvider = null)
         {
             _syncRepository = syncRepository;
             _siteResolver = siteResolver;
+            _snapshotService = snapshotService;
+            _schemaProvider = schemaProvider;
         }
 
         [HttpGet("refresh")]
@@ -54,7 +60,7 @@ namespace EnterpriseAuth.Api.Controllers
         }
 
         [HttpGet("sales-extras")]
-        public async Task<ActionResult<SalesSyncExtrasDto>> GetSalesSyncExtras(
+        public async Task<IActionResult> GetSalesSyncExtras(
             [FromQuery] string site = "IPL",
             [FromHeader(Name = "X-Device-Id")] string? deviceId = null)
         {
@@ -71,6 +77,26 @@ namespace EnterpriseAuth.Api.Controllers
                 deviceId = Request.Query["deviceId"].FirstOrDefault()
                            ?? User.FindFirst("DeviceId")?.Value
                            ?? performedBy;
+            }
+
+            if (_snapshotService != null)
+            {
+                var schemaName = _schemaProvider?.GetSchemaName() ?? "INLDRYRUN";
+                var payload = await _snapshotService.GetOrUpdateCachedPayloadAsync(
+                    $"sales_extras_{schemaName}_{effectiveSite.Trim().ToUpperInvariant()}",
+                    TimeSpan.FromSeconds(30),
+                    () => _syncRepository.GetSalesSyncExtrasAsync(effectiveSite, deviceId, performedBy));
+
+                var requestETag = Request?.Headers.IfNoneMatch.ToString();
+                if (!string.IsNullOrEmpty(requestETag) && requestETag.Equals(payload.ETag, StringComparison.OrdinalIgnoreCase))
+                {
+                    return StatusCode(304);
+                }
+
+                Response.Headers.ETag = payload.ETag;
+                Response.Headers.LastModified = payload.LastModifiedUtc.ToString("R");
+                Response.Headers.ContentEncoding = "gzip";
+                return File(payload.GzipBytes, "application/json");
             }
 
             var extras = await _syncRepository.GetSalesSyncExtrasAsync(effectiveSite, deviceId, performedBy);

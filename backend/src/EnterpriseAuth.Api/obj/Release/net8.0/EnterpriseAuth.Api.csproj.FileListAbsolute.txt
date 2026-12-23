@@ -152,7 +152,6 @@ D:\enterprise_auth_system\backend\src\EnterpriseAuth.Api\bin\Release\net8.0\Ente
 D:\enterprise_auth_system\backend\src\EnterpriseAuth.Api\bin\Release\net8.0\EnterpriseAuth.Api.runtimeconfig.json
 D:\enterprise_auth_system\backend\src\EnterpriseAuth.Api\bin\Release\net8.0\EnterpriseAuth.Api.dll
 D:\enterprise_auth_system\backend\src\EnterpriseAuth.Api\bin\Release\net8.0\EnterpriseAuth.Api.pdb
-D:\enterprise_auth_system\backend\src\EnterpriseAuth.Api\bin\Release\net8.0\AutoMapper.dll
 D:\enterprise_auth_system\backend\src\EnterpriseAuth.Api\bin\Release\net8.0\Azure.Core.dll
 D:\enterprise_auth_system\backend\src\EnterpriseAuth.Api\bin\Release\net8.0\Azure.Identity.dll
 D:\enterprise_auth_system\backend\src\EnterpriseAuth.Api\bin\Release\net8.0\BCrypt.Net-Next.dll
@@ -290,3 +289,4 @@ D:\enterprise_auth_system\backend\src\EnterpriseAuth.Api\obj\Release\net8.0\refi
 D:\enterprise_auth_system\backend\src\EnterpriseAuth.Api\obj\Release\net8.0\EnterpriseAuth.Api.pdb
 D:\enterprise_auth_system\backend\src\EnterpriseAuth.Api\obj\Release\net8.0\EnterpriseAuth.Api.genruntimeconfig.cache
 D:\enterprise_auth_system\backend\src\EnterpriseAuth.Api\obj\Release\net8.0\ref\EnterpriseAuth.Api.dll
+d:\enterprise_auth_system\backend\src\EnterpriseAuth.Api\bin\Release\net8.0\appsettings.Production.template.json

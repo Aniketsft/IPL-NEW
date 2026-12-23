@@ -698,13 +698,15 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                     SELECT LTRIM(RTRIM(H.NUM_0)) AS DocId
                     FROM {_syncSettings.X3DatabaseName}.{schema}.SINVOICE H WITH (NOLOCK)
                     LEFT JOIN {_syncSettings.X3DatabaseName}.{schema}.SINVOICEV V WITH (NOLOCK) ON H.NUM_0 = V.NUM_0
-                    WHERE H.NUM_0 LIKE 'H%'
+                    WHERE H.NUM_0 LIKE 'H[ICR]%'
+                      AND LEN(LTRIM(RTRIM(H.NUM_0))) BETWEEN 14 AND 19
                       AND (@SiteCode = '' OR LTRIM(RTRIM(H.FCY_0)) = @SiteCode OR LTRIM(RTRIM(V.SALFCY_0)) = @SiteCode)
                     UNION
                     SELECT LTRIM(RTRIM(V.INVREF_0)) AS DocId
                     FROM {_syncSettings.X3DatabaseName}.{schema}.SINVOICEV V WITH (NOLOCK)
                     LEFT JOIN {_syncSettings.X3DatabaseName}.{schema}.SINVOICE H WITH (NOLOCK) ON V.NUM_0 = H.NUM_0
-                    WHERE V.INVREF_0 LIKE 'H%'
+                    WHERE V.INVREF_0 LIKE 'H[ICR]%'
+                      AND LEN(LTRIM(RTRIM(V.INVREF_0))) BETWEEN 14 AND 19
                       AND (@SiteCode = '' OR LTRIM(RTRIM(V.SALFCY_0)) = @SiteCode OR LTRIM(RTRIM(H.FCY_0)) = @SiteCode);";
 
                 var sinvoiceIds = await db.QueryAsync<string>(sinvoiceSql, new { SiteCode = cleanSite });
@@ -728,7 +730,8 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                     SELECT LTRIM(RTRIM(VCRNUM_0)) AS DocId
                     FROM {_syncSettings.X3DatabaseName}.{schema}.SMVTH WITH (NOLOCK)
                     WHERE VCRTYP_0 = 19
-                      AND VCRNUM_0 LIKE 'H%';";
+                      AND VCRNUM_0 LIKE 'H[ICR]%'
+                      AND LEN(LTRIM(RTRIM(VCRNUM_0))) BETWEEN 14 AND 19;";
 
                 var smvthIds = await db.QueryAsync<string>(smvthSql);
                 foreach (var id in smvthIds)

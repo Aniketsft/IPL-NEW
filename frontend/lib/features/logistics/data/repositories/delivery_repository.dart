@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:enterprise_auth_mobile/core/network_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
-import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_sqlcipher/sqflite.dart' as sqflite;
 import '../../domain/entities/sales_order.dart';
 import '../../domain/entities/sales_order_detail.dart';

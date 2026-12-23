@@ -72,88 +72,149 @@ namespace EnterpriseAuth.Api.Infrastructure.Features.SnapshotManagement
             using var scope = _scopeFactory.CreateScope();
             var repo = scope.ServiceProvider.GetRequiredService<ISalesInvoiceRepository>();
             var snapshotService = scope.ServiceProvider.GetRequiredService<ISnapshotService>();
+            var schemaProvider = scope.ServiceProvider.GetService<IX3SchemaProvider>();
             var sitesRepo = scope.ServiceProvider.GetService<ISitesRepository>();
 
-            // Discover active sites, fallback to standard sites if repository is unavailable
-            var activeSites = new[] { "POD", "VAL", "PIS", "PLM" };
-            if (sitesRepo != null)
+            var schemaName = schemaProvider?.GetSchemaName() ?? "INLDRYRUN";
+            var stockSnapshotName = SnapshotNames.StockDetails(schemaName);
+
+            // Discover active financial sites (Customers / OpenInvoices / X3History) and shipping sites (StockDetails)
+            var financialSites = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase) { "POD", "CGD", "DPD", "FFD" };
+            var shippingSites = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase) { "POD", "SCG", "SDA", "SFF" };
+
+            try
             {
-                try
+                var facilities = await repo.GetFacilitiesAsync();
+                if (facilities != null && facilities.Any())
                 {
-                    var dbSites = await sitesRepo.GetSitesAsync();
-                    if (dbSites != null && dbSites.Any())
+                    financialSites.Clear();
+                    shippingSites.Clear();
+                    foreach (var f in facilities)
                     {
-                        activeSites = dbSites
-                            .Where(s => !string.IsNullOrWhiteSpace(s.SiteCode))
-                            .Select(s => s.SiteCode.Trim().ToUpperInvariant())
-                            .Distinct()
-                            .ToArray();
+                        if (!string.IsNullOrWhiteSpace(f.FinancialSiteCode))
+                            financialSites.Add(f.FinancialSiteCode.Trim().ToUpperInvariant());
+                        if (!string.IsNullOrWhiteSpace(f.SalesSiteCode))
+                            shippingSites.Add(f.SalesSiteCode.Trim().ToUpperInvariant());
                     }
                 }
-                catch (Exception ex)
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Unable to query facilities for snapshot discovery; falling back to SitesRepository/defaults.");
+                if (sitesRepo != null)
                 {
-                    _logger.LogDebug(ex, "Unable to query active sites from database, falling back to default site list.");
+                    try
+                    {
+                        var dbSites = await sitesRepo.GetSitesAsync();
+                        if (dbSites != null && dbSites.Any())
+                        {
+                            foreach (var s in dbSites.Where(x => !string.IsNullOrWhiteSpace(x.SiteCode)))
+                            {
+                                var code = s.SiteCode.Trim().ToUpperInvariant();
+                                financialSites.Add(code);
+                                shippingSites.Add(code);
+                            }
+                        }
+                    }
+                    catch { }
                 }
             }
 
-            foreach (var site in activeSites)
+            // 1. Global PriceLists snapshot (matches SalesInvoiceController.GetPriceLists)
+            if (!stoppingToken.IsCancellationRequested)
+            {
+                try
+                {
+                    await snapshotService.GetOrUpdateSnapshotAsync(
+                        "GLOBAL",
+                        SnapshotNames.PriceLists,
+                        () => repo.GetPriceListsWatermarkAsync(),
+                        () => repo.GetPriceListsAsync(),
+                        probeTtl: TimeSpan.Zero
+                    );
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Background sweep for global PriceLists failed");
+                }
+            }
+
+            // 2. Per-financial-site snapshots (Customers, OpenInvoices, X3History)
+            foreach (var finSite in financialSites)
             {
                 if (stoppingToken.IsCancellationRequested) break;
 
-                // Sweep Invoices & Credit Notes
                 try
                 {
                     await snapshotService.GetOrUpdateSnapshotAsync(
-                        site,
-                        "x3_history",
-                        () => repo.GetX3HistoryWatermarkAsync(site, 6),
-                        () => repo.GetX3HistoryAsync(site, null, 6)
+                        finSite,
+                        SnapshotNames.Customers,
+                        () => repo.GetCustomersWatermarkAsync(),
+                        () => repo.GetCustomersAsync(finSite, bypassCache: true),
+                        probeTtl: TimeSpan.Zero
                     );
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogDebug(ex, "Background sweep for x3_history at site {Site} failed", site);
+                    _logger.LogDebug(ex, "Background sweep for Customers at site {Site} failed", finSite);
                 }
 
-                // Sweep Open Invoices & Debt
                 try
                 {
                     await snapshotService.GetOrUpdateSnapshotAsync(
-                        site,
-                        "open_invoices",
-                        () => repo.GetOpenInvoicesWatermarkAsync(site, 0),
-                        () => repo.GetOpenInvoicesAsync(site, null, 0)
+                        finSite,
+                        SnapshotNames.OpenInvoices,
+                        () => repo.GetOpenInvoicesWatermarkAsync(finSite, 0),
+                        () => repo.GetOpenInvoicesAsync(finSite, null, 0),
+                        probeTtl: TimeSpan.Zero
                     );
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogDebug(ex, "Background sweep for open_invoices at site {Site} failed", site);
+                    _logger.LogDebug(ex, "Background sweep for OpenInvoices at site {Site} failed", finSite);
                 }
 
-                // Sweep Stock Levels
                 try
                 {
                     await snapshotService.GetOrUpdateSnapshotAsync(
-                        site,
-                        "stock_details",
-                        () => repo.GetStockWatermarkAsync(site),
-                        () => repo.GetItemStockDetailsAsync(site)
+                        finSite,
+                        SnapshotNames.X3History,
+                        () => repo.GetX3HistoryWatermarkAsync(finSite, 6),
+                        () => repo.GetX3HistoryAsync(finSite, null, 6),
+                        probeTtl: TimeSpan.Zero
                     );
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogDebug(ex, "Background sweep for stock_details at site {Site} failed", site);
+                    _logger.LogDebug(ex, "Background sweep for X3History at site {Site} failed", finSite);
                 }
 
-                // Small jitter delay between sites to avoid spiking DB CPU
+                try { await Task.Delay(500, stoppingToken); }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+            }
+
+            // 3. Per-shipping-site StockDetails snapshots (matches SalesInvoiceController.GetItemStockDetails)
+            foreach (var shipSite in shippingSites)
+            {
+                if (stoppingToken.IsCancellationRequested) break;
+
                 try
                 {
-                    await Task.Delay(1000, stoppingToken);
+                    await snapshotService.GetOrUpdateSnapshotAsync(
+                        shipSite,
+                        stockSnapshotName,
+                        () => repo.GetStockWatermarkAsync(shipSite),
+                        () => repo.GetItemStockDetailsAsync(shipSite),
+                        probeTtl: TimeSpan.Zero
+                    );
                 }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                catch (Exception ex)
                 {
-                    break;
+                    _logger.LogDebug(ex, "Background sweep for {Snapshot} at site {Site} failed", stockSnapshotName, shipSite);
                 }
+
+                try { await Task.Delay(500, stoppingToken); }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             }
         }
     }

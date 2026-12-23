@@ -6,7 +6,6 @@ import 'package:enterprise_auth_mobile/features/auth/data/models/user_dto.dart';
 import 'package:enterprise_auth_mobile/core/secure_storage_service.dart';
 import 'package:enterprise_auth_mobile/core/network_service.dart';
 import 'package:enterprise_auth_mobile/features/logistics/data/local/local_database_helper.dart';
-import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';

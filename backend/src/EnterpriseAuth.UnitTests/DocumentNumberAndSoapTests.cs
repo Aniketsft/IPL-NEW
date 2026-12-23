@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -14,6 +15,7 @@ using EnterpriseAuth.Api.Core.Application.Interfaces;
 using EnterpriseAuth.Api.Core.Application.Services;
 using EnterpriseAuth.Api.Core.Domain.Entities;
 using EnterpriseAuth.Api.Core.Domain.Interfaces;
+using EnterpriseAuth.Api.Infrastructure.Features.SnapshotManagement;
 using EnterpriseAuth.Api.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -21,6 +23,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
@@ -292,6 +295,131 @@ namespace EnterpriseAuth.UnitTests
             Assert.Contains(items, i => i.GetProperty("prefix").GetString() == "HIPOD571126" && i.GetProperty("lastSequence").GetInt32() == 42 && i.GetProperty("lorryCode").GetString() == "57");
             Assert.Contains(items, i => i.GetProperty("prefix").GetString() == "HCPOD571126" && i.GetProperty("lastSequence").GetInt32() == 9);
             Assert.Contains(items, i => i.GetProperty("prefix").GetString() == "HRPOD571126" && i.GetProperty("lastSequence").GetInt32() == 5);
+        }
+
+        [Fact]
+        public async Task GetDocumentSequences_FiltersOutLegacyTimestampedX3Ids()
+        {
+            using var db = CreateInMemoryDb();
+            var repoMock = new Mock<ISalesInvoiceRepository>();
+            repoMock.Setup(r => r.GetFinancialSiteForSalesSiteAsync("POD")).ReturnsAsync("POD");
+            repoMock.Setup(r => r.GetExistingHipoDocumentIdsFromX3Async("POD"))
+                .ReturnsAsync(new[]
+                {
+                    "HIPOD57112600042",
+                    "HI0SJ200825142502048", // legacy 2025 timestamped ID
+                    "HIAPP0725110202977",   // legacy app timestamped ID (YY=02 < 25)
+                    "HI3RB050825104123898", // legacy 2025 timestamped ID
+                    "HICGD05122600123"      // valid HIPO ID
+                });
+
+            var controller = new SalesInvoiceController(
+                repoMock.Object,
+                db,
+                Mock.Of<ISageX3SoapService>(),
+                Mock.Of<ILogger<SalesInvoiceController>>(),
+                new SiteContextResolver(repoMock.Object, Mock.Of<ILogger<SiteContextResolver>>()));
+            controller.ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("SiteCode", "POD") }, "TestAuth"))
+                }
+            };
+
+            var actionResult = await controller.GetDocumentSequences("POD");
+            var ok = Assert.IsType<OkObjectResult>(actionResult);
+            var json = JsonSerializer.Serialize(ok.Value);
+            using var doc = JsonDocument.Parse(json);
+            var items = doc.RootElement.EnumerateArray().ToList();
+
+            Assert.Equal(2, items.Count);
+            Assert.Contains(items, i => i.GetProperty("prefix").GetString() == "HIPOD571126" && i.GetProperty("lastSequence").GetInt32() == 42);
+            Assert.Contains(items, i => i.GetProperty("prefix").GetString() == "HICGD051226" && i.GetProperty("lastSequence").GetInt32() == 123);
+        }
+
+        [Fact]
+        public async Task SnapshotService_50ConcurrentCallers_SingleFlightProbe_AndPerLorryIsolatedEtag()
+        {
+            var tempRoot = Path.Combine(Path.GetTempPath(), $"hipo_snap_test_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tempRoot);
+            try
+            {
+                var envMock = new Mock<IHostEnvironment>();
+                envMock.Setup(e => e.ContentRootPath).Returns(tempRoot);
+                var svc1 = new SnapshotService(envMock.Object, Mock.Of<ILogger<SnapshotService>>());
+
+                int probeCalls = 0;
+                int queryCalls = 0;
+
+                List<SalesInvoiceItemStockDto> stockV1 = new()
+                {
+                    new SalesInvoiceItemStockDto { ItemCode = "SKU1", SiteCode = "POD", Location = "57", Warehouse = "57", TotalQty = 10 },
+                    new SalesInvoiceItemStockDto { ItemCode = "SKU2", SiteCode = "POD", Location = "12", Warehouse = "12", TotalQty = 20 }
+                };
+
+                // Simulate 50 tablets hitting the same snapshot concurrently
+                var tasks = Enumerable.Range(0, 50).Select(_ => svc1.GetOrUpdateSnapshotAsync(
+                    "POD",
+                    SnapshotNames.StockDetails("INLDRYRUN"),
+                    async () =>
+                    {
+                        Interlocked.Increment(ref probeCalls);
+                        await Task.Delay(25);
+                        return "WM_V1";
+                    },
+                    async () =>
+                    {
+                        Interlocked.Increment(ref queryCalls);
+                        await Task.Delay(25);
+                        return stockV1;
+                    },
+                    probeTtl: TimeSpan.FromSeconds(30)));
+
+                var results = await Task.WhenAll(tasks);
+
+                Assert.Equal(1, probeCalls);
+                Assert.Equal(1, queryCalls);
+                var etagV1 = results[0].ETag;
+                Assert.All(results, r => Assert.Equal(etagV1, r.ETag));
+
+                // Deterministic ETag across backend restarts (new SnapshotService instance)
+                var svc2 = new SnapshotService(envMock.Object, Mock.Of<ILogger<SnapshotService>>());
+                var restartedResult = await svc2.GetOrUpdateSnapshotAsync(
+                    "POD",
+                    SnapshotNames.StockDetails("INLDRYRUN"),
+                    () => Task.FromResult("WM_V1"),
+                    () => Task.FromResult(stockV1),
+                    probeTtl: TimeSpan.FromSeconds(30));
+                Assert.Equal(etagV1, restartedResult.ETag);
+
+                // Per-lorry stock slice isolation: Lorry 12 changes, Lorry 57 ETag stays identical!
+                var lorry57V1 = await svc1.GetOrUpdateLorryStockSliceAsync(results[0], "POD", "INLDRYRUN", "57", "57");
+                var lorry12V1 = await svc1.GetOrUpdateLorryStockSliceAsync(results[0], "POD", "INLDRYRUN", "12", "12");
+
+                List<SalesInvoiceItemStockDto> stockV2 = new()
+                {
+                    new SalesInvoiceItemStockDto { ItemCode = "SKU1", SiteCode = "POD", Location = "57", Warehouse = "57", TotalQty = 10 },
+                    new SalesInvoiceItemStockDto { ItemCode = "SKU2", SiteCode = "POD", Location = "12", Warehouse = "12", TotalQty = 15 }
+                };
+
+                var snapV2 = await svc1.GetOrUpdateSnapshotAsync(
+                    "POD",
+                    SnapshotNames.StockDetails("INLDRYRUN"),
+                    () => Task.FromResult("WM_V2"),
+                    () => Task.FromResult(stockV2),
+                    probeTtl: TimeSpan.Zero);
+
+                var lorry57V2 = await svc1.GetOrUpdateLorryStockSliceAsync(snapV2, "POD", "INLDRYRUN", "57", "57");
+                var lorry12V2 = await svc1.GetOrUpdateLorryStockSliceAsync(snapV2, "POD", "INLDRYRUN", "12", "12");
+
+                Assert.Equal(lorry57V1.ETag, lorry57V2.ETag);     // Lorry 57 unchanged -> HTTP 304!
+                Assert.NotEqual(lorry12V1.ETag, lorry12V2.ETag);  // Lorry 12 changed -> refreshes!
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+            }
         }
 
         [Fact]

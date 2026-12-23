@@ -16,6 +16,7 @@ import '../../../data/repositories/sales_invoice_product_repository.dart';
 import '../../../../../core/network_service.dart';
 import '../../../domain/services/vat_calculator_service.dart';
 import '../../../domain/services/pricing_engine_service.dart';
+import '../../../domain/entities/pricing_result.dart';
 import '../../../domain/models/transaction_config.dart';
 import '../../../domain/models/stock_status.dart';
 import '../../../../../core/secure_storage_service.dart';
@@ -95,6 +96,7 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
 
   Timer? _debounce;
   String? _cachedSiteCode;
+  Map<String, double>? _cachedReservedByLotKey;
   final PricingEngineService _pricingEngine = PricingEngineService();
 
   double _originalInvoicedQty = 0.0;
@@ -113,9 +115,120 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
   bool get _isReturnMode => _txConfig.isReturnOrCreditNote;
   bool get _enforceLimit => _txConfig.enforceOriginalQtyLimit;
 
+  String _resolveSiteCodeSync() {
+    if (_cachedSiteCode != null && _cachedSiteCode!.isNotEmpty) {
+      return _cachedSiteCode!;
+    }
+    try {
+      final authState = context.read<AuthBloc>().state;
+      final resolved = DeviceInfoService.instance.resolveEffectiveSiteCode(
+        authState is Authenticated ? authState.siteCode : null,
+      );
+      if (resolved.isNotEmpty) {
+        _cachedSiteCode = resolved;
+        return resolved;
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  /// Evaluates cached pricing/discount/FOC tiers synchronously (< 0.2 ms) without
+  /// triggering async Futures, loading spinners, or extra widget rebuilds.
+  bool _tryResolvePriceSync({bool showFocSnackBar = true}) {
+    if (_isReturnMode) return true;
+    final state = context.read<SalesInvoiceBloc>().state;
+    final customer = state is SalesInvoiceLoaded ? state.customer : null;
+    if (customer == null) return false;
+
+    final siteCode = _resolveSiteCodeSync();
+    if (siteCode.isEmpty) return false;
+
+    final customerCode = customer['code']?.toString() ?? '';
+    final bcgcod = customer['bcgcod']?.toString() ?? '';
+    final tsccod = customer['tsccod']?.toString() ?? '';
+    final bpcsho = (customer['bpcsho'] ?? customer['Bpcsho'])?.toString() ?? '';
+    final int? facilityFlag = customer['facilityFlag'] != null
+        ? int.tryParse(customer['facilityFlag'].toString())
+        : (customer['FacilityFlag'] != null
+            ? int.tryParse(customer['FacilityFlag'].toString())
+            : null);
+
+    final result = _pricingEngine.resolvePriceSyncFromCache(
+      customerCode: customerCode,
+      bcgcod: bcgcod,
+      tsccod: tsccod,
+      bpcsho: bpcsho,
+      facilityFlag: facilityFlag,
+      sku: widget.product.sku,
+      qty: _quantity > 0 ? _quantity.toDouble() : 1.0,
+      siteCode: siteCode,
+    );
+    if (result == null) return false;
+
+    final bool focTransitioned =
+        (!_hasFoc && result.hasFoc) || (_focQuantity != result.focQuantity && result.hasFoc);
+    _applyPricingResultToState(result);
+
+    if (showFocSnackBar && focTransitioned && result.focQuantity > 0 && mounted) {
+      final focQty = result.focQuantity;
+      final focSku = result.focItemSku;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('FOC applied: $focQty of $focSku will be added.'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      });
+    }
+    return true;
+  }
+
+  void _applyPricingResultToState(PricingResult result) {
+    final newBaseStr = result.basePrice.toStringAsFixed(2);
+    if (_basePriceController.text != newBaseStr) {
+      _basePriceController.text = newBaseStr;
+    }
+    if (!_isManualDiscount) {
+      _discountPercent = result.discountPct.clamp(0.0, _maxDiscountPercent);
+      final newDiscStr = _discountPercent.toString();
+      if (_discountController.text != newDiscStr) {
+        _discountController.text = newDiscStr;
+      }
+      _discountAmountFlat = result.discountAmountFlat;
+      final initDiscAmt =
+          (result.basePrice * _quantity * (_discountPercent / 100)) + _discountAmountFlat;
+      final newDiscAmtStr = initDiscAmt.toStringAsFixed(2);
+      if (_discountAmtController.text != newDiscAmtStr) {
+        _discountAmtController.text = newDiscAmtStr;
+      }
+      _priceSource = result.source;
+    } else {
+      if (_discountPercent > _maxDiscountPercent) {
+        _discountPercent = _maxDiscountPercent;
+        _discountController.text = _maxDiscountPercent.toStringAsFixed(2);
+      }
+      final lineGross = result.basePrice * _quantity;
+      final amt = lineGross * (_discountPercent / 100.0);
+      final newDiscAmtStr = amt.toStringAsFixed(2);
+      if (_discountAmtController.text != newDiscAmtStr) {
+        _discountAmtController.text = newDiscAmtStr;
+      }
+    }
+    _priceListCode = result.priceListCode;
+    _reasonType = result.reasonType;
+    _isResolvingPrice = false;
+    _hasFoc = result.hasFoc;
+    _focQuantity = result.focQuantity;
+    _focItemSku = result.focItemSku;
+  }
+
   @override
   void initState() {
     super.initState();
+    _resolveSiteCodeSync();
     _warehouse = widget.product.warehouse.isNotEmpty
         ? widget.product.warehouse
         : (DeviceInfoService.instance.assignedWarehouse ?? '');
@@ -179,7 +292,12 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
       _quantity = 0;
       _qtyController.text = '';
       if (!_isReturnMode) {
-        _loadItemStocks().then((_) => _resolvePrice());
+        // Hydrate price synchronously on Frame 1 if cached; otherwise run stock & price lookups in parallel (no 200ms waterfall)
+        final hitCache = _tryResolvePriceSync(showFocSnackBar: false);
+        _loadItemStocks();
+        if (!hitCache) {
+          _resolvePriceNow();
+        }
       }
     }
 
@@ -246,10 +364,17 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
     if (_isReturnMode) return;
 
     if (_debounce?.isActive ?? false) _debounce!.cancel();
+
+    // Fast path: evaluate price/discount/FOC synchronously from RAM cache (0ms lag, 0 flicker)
+    if (!forceRefresh && _tryResolvePriceSync()) {
+      if (mounted) setState(() {});
+      return;
+    }
+
     if (immediate) {
       _resolvePriceNow(forceRefresh: forceRefresh);
     } else {
-      _debounce = Timer(const Duration(milliseconds: 200), () => _resolvePriceNow(forceRefresh: forceRefresh));
+      _debounce = Timer(const Duration(milliseconds: 120), () => _resolvePriceNow(forceRefresh: forceRefresh));
     }
   }
 
@@ -258,7 +383,7 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
     final customer = state is SalesInvoiceLoaded ? state.customer : null;
     if (customer == null) return;
 
-    if (mounted) {
+    if (mounted && _basePrice <= 0) {
       setState(() => _isResolvingPrice = true);
     }
 
@@ -274,16 +399,11 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
 
     try {
       await _ensureMaxDiscountLoaded();
-      if (_cachedSiteCode == null || _cachedSiteCode!.isEmpty) {
-        final authState = context.read<AuthBloc>().state;
-        final resolved = DeviceInfoService.instance.resolveEffectiveSiteCode(
-          authState is Authenticated ? authState.siteCode : null,
-        );
-        _cachedSiteCode = resolved.isNotEmpty
-            ? resolved
-            : await SecureStorageService().getSiteCode();
+      String? siteCode = _resolveSiteCodeSync();
+      if (siteCode.isEmpty) {
+        siteCode = await SecureStorageService().getSiteCode();
+        _cachedSiteCode = siteCode;
       }
-      final siteCode = _cachedSiteCode;
       final result = await _pricingEngine.resolvePrice(
         customerCode: customerCode,
         bcgcod: bcgcod,
@@ -299,29 +419,7 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
       if (mounted) {
         final bool focTransitioned = (!_hasFoc && result.hasFoc) || (_focQuantity != result.focQuantity && result.hasFoc);
         setState(() {
-          _basePriceController.text = result.basePrice.toStringAsFixed(2);
-          if (!_isManualDiscount) {
-            _discountPercent = result.discountPct.clamp(0.0, _maxDiscountPercent);
-            _discountController.text = _discountPercent.toString();
-            _discountAmountFlat = result.discountAmountFlat;
-            final initDiscAmt = (result.basePrice * _quantity * (_discountPercent / 100)) + _discountAmountFlat;
-            _discountAmtController.text = initDiscAmt.toStringAsFixed(2);
-            _priceSource = result.source;
-          } else {
-            if (_discountPercent > _maxDiscountPercent) {
-              _discountPercent = _maxDiscountPercent;
-              _discountController.text = _maxDiscountPercent.toStringAsFixed(2);
-            }
-            final lineGross = result.basePrice * _quantity;
-            final amt = lineGross * (_discountPercent / 100.0);
-            _discountAmtController.text = amt.toStringAsFixed(2);
-          }
-          _priceListCode = result.priceListCode;
-          _reasonType = result.reasonType;
-          _isResolvingPrice = false;
-          _hasFoc = result.hasFoc;
-          _focQuantity = result.focQuantity;
-          _focItemSku = result.focItemSku;
+          _applyPricingResultToState(result);
         });
 
         if (focTransitioned && result.focQuantity > 0) {
@@ -375,7 +473,9 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
 
   Future<void> _refreshLotStockInventory({required bool selectBestInitialLot}) async {
     if (!mounted) return;
-    _cachedSiteCode ??= await SecureStorageService().getSiteCode();
+    if (_resolveSiteCodeSync().isEmpty) {
+      _cachedSiteCode = await SecureStorageService().getSiteCode();
+    }
     if (!mounted) return;
     final repository = SalesInvoiceProductRepository(
       context.read<NetworkService>(),
@@ -399,6 +499,7 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
       excludeAllNonFocForSku: excludeAllNonFocForSku,
       excludeLinkedFocForMainSku: !isFocLocked ? widget.product.sku : null,
     );
+    _cachedReservedByLotKey = reserved;
 
     final sellable = stocks.where((s) => StockStatus.isRawSellable(s.stockStatus)).toList();
     double totalSellable = 0.0;
@@ -536,18 +637,7 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
     if (_isReturnMode || _isSalesOrder || _sellableLots.isEmpty || qty <= 0) {
       return const [];
     }
-    final state = context.read<SalesInvoiceBloc>().state;
-    final cartItems = state is SalesInvoiceLoaded ? state.cartItems : <CartItem>[];
-    final bool isFocLocked = widget.existingItem?.isFoc == true;
-    final bool excludeAllNonFocForSku =
-        widget.fromProductSelection && widget.editingIndex != null && !isFocLocked;
-    final reserved = _buildReservedQtyByLotKey(
-      cartItems,
-      targetSku: widget.product.sku,
-      excludeIndex: excludeAllNonFocForSku ? null : widget.editingIndex,
-      excludeAllNonFocForSku: excludeAllNonFocForSku,
-      excludeLinkedFocForMainSku: !isFocLocked ? widget.product.sku : null,
-    );
+    final reserved = _cachedReservedByLotKey ?? const <String, double>{};
     return SalesInvoiceProductRepository.allocateAcrossLoadedLots(
       _sellableLots,
       requestedQty: qty,
@@ -667,34 +757,41 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
   }
 
   void _updateQuantity(int change) {
-    setState(() {
-      int newQty = _quantity + change;
-      if (newQty < 1) newQty = 1;
+    int newQty = _quantity + change;
+    if (newQty < 1) newQty = 1;
 
-      // Strict validation against maximum valid quantity
-      if (_enforceLimit) {
-        if (newQty > _maxValidQty) {
-          _showStockErrorDialog('Cannot exceed original invoiced quantity (${_formatQty(_maxValidQty)}).');
-          return;
-        }
-      } else if (!_isSalesOrder && _maxValidQty > 0 && newQty > _maxValidQty) {
-        _showStockErrorDialog(
-          'Insufficient total lorry stock (${_formatQty(_maxValidQty)} available across lots). Please adjust.',
-        );
+    // Strict validation against maximum valid quantity
+    if (_enforceLimit) {
+      if (newQty > _maxValidQty) {
+        _showStockErrorDialog('Cannot exceed original invoiced quantity (${_formatQty(_maxValidQty)}).');
         return;
       }
+    } else if (!_isSalesOrder && _maxValidQty > 0 && newQty > _maxValidQty) {
+      _showStockErrorDialog(
+        'Insufficient total lorry stock (${_formatQty(_maxValidQty)} available across lots). Please adjust.',
+      );
+      return;
+    }
+
+    bool resolvedSync = false;
+    setState(() {
       _quantity = newQty;
       _qtyController.text = _quantity.toString();
-      _syncDiscountAmtFromPercent();
+      resolvedSync = _tryResolvePriceSync();
+      if (!resolvedSync) {
+        _syncDiscountAmtFromPercent();
+      }
     });
 
-    _resolvePrice(immediate: true);
+    if (!resolvedSync) {
+      _resolvePrice(immediate: true);
+    }
   }
 
   void _handleQtyInput(String val) {
     final parsed = int.tryParse(val.trim());
     if (parsed != null && parsed > 0) {
-      int updatedQty = parsed;
+      final int updatedQty = parsed;
       if (_enforceLimit) {
         if (updatedQty > _maxValidQty) {
           _showStockErrorDialog('Cannot exceed original invoiced quantity (${_formatQty(_maxValidQty)}).');
@@ -708,12 +805,27 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
         _qtyController.text = _quantity.toString();
         return;
       }
-      setState(() => _quantity = updatedQty);
-      _syncDiscountAmtFromPercent();
-      _resolvePrice();
+
+      // Fold quantity update + synchronous cached price/discount/FOC into ONE single setState (0ms lag)
+      bool resolvedSync = false;
+      setState(() {
+        _quantity = updatedQty;
+        resolvedSync = _tryResolvePriceSync();
+        if (!resolvedSync) {
+          _syncDiscountAmtFromPercent();
+        }
+      });
+
+      if (!resolvedSync) {
+        _resolvePrice();
+      }
     } else {
-      setState(() => _quantity = 0);
-      _syncDiscountAmtFromPercent();
+      setState(() {
+        _quantity = 0;
+        _hasFoc = false;
+        _focQuantity = 0.0;
+        _syncDiscountAmtFromPercent();
+      });
     }
   }
 

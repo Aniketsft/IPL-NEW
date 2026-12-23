@@ -1675,20 +1675,8 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
 
         public async Task<SalesSyncExtrasDto> GetSalesSyncExtrasAsync(string site, string? deviceId = null, string? performedBy = null)
         {
-            var devId = !string.IsNullOrEmpty(deviceId) ? deviceId : (!string.IsNullOrEmpty(performedBy) ? performedBy : "UnknownDevice");
-            _scanContext.AuditLogs.Add(new AuditLog
-            {
-                EntityName = "DeviceSync",
-                EntityIdString = devId,
-                ActionType = "SYNC_SALES_EXTRAS",
-                Site = site,
-                Payload = $"{{\"Site\": \"{site}\"}}",
-                PerformedBy = performedBy ?? "system",
-                PerformedAt = DateTime.UtcNow,
-                DeviceId = devId
-            });
-            await _scanContext.SaveChangesAsync();
-
+            // Audit logging is already recorded once per sync via POST Sync/log-event;
+            // keeping this read path write-free avoids ScanProduction lock contention at 50+ concurrent devices.
             var ordersTask = FetchX3OrderHeadersAsync(site);
             var detailsTask = FetchX3OrderDetailsAsync(site);
             var settingsTask = GetGlobalSettingsAsync();

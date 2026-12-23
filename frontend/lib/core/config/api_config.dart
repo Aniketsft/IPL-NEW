@@ -17,7 +17,7 @@ class ApiConfig {
 
   /// Default local PC IP address for development testing (HTTPS on port 7176).
   /// Update this value or pass --dart-define=API_HOST=... for production internal domain.
-  static const String serverIp = '192.168.1.56';
+  static const String serverIp = '192.168.1.68';
 
   //'192.168.100.13';
   // 192.168.1.62 sft
@@ -31,16 +31,12 @@ class ApiConfig {
   // 10.131.28.227 IPLL pokemon
   // winter 192.168.100.214 ipl
 
-  /// Port number for the backend server. (Default is 5004)
-  static const String serverPort = '5004';
   /// HTTPS/TLS port number for the backend server (Default .NET Kestrel HTTPS port is 7176, or 443 behind IIS/reverse proxy).
   static const String serverPort = '7176';
 
-  /// Port for local development (standard .NET HTTPS port)
   /// Port for local desktop/web development (standard .NET HTTPS port)
   static const String localPort = '7176';
 
-  /// Generates the base URL for API calls based on the platform.
   /// Effective host resolved from `--dart-define=API_HOST` or [serverIp].
   static String get activeHost =>
       _envHost.trim().isNotEmpty ? _envHost.trim() : serverIp.trim();
@@ -62,13 +58,10 @@ class ApiConfig {
 
   /// Generates the HTTPS (TLS 1.2/1.3) base URL for API calls based on the platform.
   static String get baseUrl {
-    final cleanIp = serverIp.trim();
-    final cleanPort = serverPort.trim();
     final cleanHost = activeHost;
     final cleanPort = activePort;
     if (!kIsWeb) {
       if (Platform.isAndroid || Platform.isIOS) {
-        return 'http://$cleanIp:$cleanPort/api/';
         final portSuffix = (cleanPort.isEmpty || cleanPort == '443') ? '' : ':$cleanPort';
         return 'https://$cleanHost$portSuffix/api/';
       }

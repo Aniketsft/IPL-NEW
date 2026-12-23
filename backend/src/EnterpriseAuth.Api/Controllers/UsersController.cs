@@ -274,6 +274,8 @@ namespace EnterpriseAuth.Api.Controllers
             }
 
             await _userRepository.UpdateAsync(user);
+            (HttpContext?.RequestServices.GetService(typeof(Microsoft.Extensions.Caching.Memory.IMemoryCache)) as Microsoft.Extensions.Caching.Memory.IMemoryCache)
+                ?.Remove($"auth_token_version_{user.Id}");
             return NoContent();
         }
 
@@ -291,6 +293,8 @@ namespace EnterpriseAuth.Api.Controllers
             }
 
             await _userRepository.DeleteAsync(id);
+            (HttpContext?.RequestServices.GetService(typeof(Microsoft.Extensions.Caching.Memory.IMemoryCache)) as Microsoft.Extensions.Caching.Memory.IMemoryCache)
+                ?.Remove($"auth_token_version_{id}");
             return NoContent();
         }
 
@@ -380,6 +384,8 @@ namespace EnterpriseAuth.Api.Controllers
             }
 
             await _context.SaveChangesAsync();
+            (HttpContext?.RequestServices.GetService(typeof(Microsoft.Extensions.Caching.Memory.IMemoryCache)) as Microsoft.Extensions.Caching.Memory.IMemoryCache)
+                ?.Remove($"auth_token_version_{user.Id}");
             return Ok();
         }
     }

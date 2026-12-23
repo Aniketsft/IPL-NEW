@@ -1,12 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:path/path.dart';
-import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:enterprise_auth_mobile/core/secure_storage_service.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter/foundation.dart';
-import 'dart:convert';
 import 'package:enterprise_auth_mobile/core/services/device_info_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -425,12 +423,13 @@ class LocalDatabaseHelper {
 
     Database? plainDb;
     try {
-      plainDb = await openDatabase(path);
+      final db = await openDatabase(path);
+      plainDb = db;
       try {
-        await plainDb.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+        await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
       } catch (_) {}
 
-      final versionRows = await plainDb.rawQuery('PRAGMA user_version');
+      final versionRows = await db.rawQuery('PRAGMA user_version');
       final existingVersion = (versionRows.isNotEmpty
               ? (versionRows.first.values.first as num?)?.toInt()
               : null) ??
@@ -439,13 +438,13 @@ class LocalDatabaseHelper {
       final escapedTempPath = encryptedTempPath.replaceAll("'", "''");
       final escapedKey = dbKey.replaceAll("'", "''");
 
-      await plainDb.execute("ATTACH DATABASE '$escapedTempPath' AS encrypted KEY '$escapedKey'");
-      await plainDb.rawQuery("SELECT sqlcipher_export('encrypted')");
+      await db.execute("ATTACH DATABASE '$escapedTempPath' AS encrypted KEY '$escapedKey'");
+      await db.rawQuery("SELECT sqlcipher_export('encrypted')");
       if (existingVersion > 0) {
-        await plainDb.execute('PRAGMA encrypted.user_version = $existingVersion');
+        await db.execute('PRAGMA encrypted.user_version = $existingVersion');
       }
-      await plainDb.execute('DETACH DATABASE encrypted');
-      await plainDb.close();
+      await db.execute('DETACH DATABASE encrypted');
+      await db.close();
       plainDb = null;
 
       // Remove stale plaintext WAL/SHM/journal files before swapping
@@ -478,15 +477,21 @@ class LocalDatabaseHelper {
     }
   }
 
+  Future<void> _ensurePriceListPerformanceIndexes(Database db) async {
+    try {
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_pricelist_lookup ON $tablePriceLists(pliCode, matchKey1, matchKey2)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_pl_mk1 ON $tablePriceLists(matchKey1)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_pl_mk2 ON $tablePriceLists(matchKey2)');
+      await db.execute("CREATE INDEX IF NOT EXISTS idx_pl_no_fld1 ON $tablePriceLists(fld0, matchKey1) WHERE fld1 IS NULL OR fld1 = ''");
+    } catch (e) {
+      debugPrint('LocalDatabaseHelper: price list index creation warning: $e');
+    }
+  }
+
   Future<Database> _initDatabase() async {
     final documentsDirectory = await getApplicationDocumentsDirectory();
     final path = join(documentsDirectory.path, _databaseName);
     final dbKey = await SecureStorageService().getOrCreateDatabaseKey();
-
-    _database = await openDatabase(
-      path,
-      version: _databaseVersion,
-      onConfigure: (db) async {
     final migrationBackup = await _migratePlaintextToEncrypted(path, dbKey);
 
     try {
@@ -511,17 +516,6 @@ class LocalDatabaseHelper {
       // Roll back swap if encrypted DB failed to verify right after migration
       if (migrationBackup != null && migrationBackup.existsSync()) {
         try {
-          await db.rawQuery('PRAGMA journal_mode = WAL');
-          await db.rawQuery('PRAGMA synchronous = NORMAL');
-          await db.rawQuery('PRAGMA temp_store = MEMORY');
-          await db.rawQuery('PRAGMA cache_size = -4000');
-        } catch (e) {
-          debugPrint('LocalDatabaseHelper: SQLite WAL/PRAGMA config warning: $e');
-        }
-      },
-      onCreate: _onCreate,
-      onUpgrade: _onUpgrade,
-    );
           final broken = File(path);
           if (broken.existsSync()) broken.deleteSync();
           migrationBackup.renameSync(path);
@@ -551,6 +545,13 @@ class LocalDatabaseHelper {
     } catch (_) {}
 
     if (healedVersion == _databaseVersion) {
+      // Ensure price list lookup indexes exist on already-healed databases (one-time)
+      if (prefs != null && prefs.getBool('price_list_perf_idx_v1') != true) {
+        await _ensurePriceListPerformanceIndexes(_database!);
+        try {
+          await prefs.setBool('price_list_perf_idx_v1', true);
+        } catch (_) {}
+      }
       return _database!;
     }
 
@@ -662,8 +663,9 @@ class LocalDatabaseHelper {
       ''');
     } catch (_) {}
 
+    await _ensurePriceListPerformanceIndexes(_database!);
     try {
-      await _database!.execute('CREATE INDEX IF NOT EXISTS idx_pricelist_lookup ON $tablePriceLists(pliCode, matchKey1, matchKey2)');
+      await prefs?.setBool('price_list_perf_idx_v1', true);
     } catch (_) {}
 
     // v81: partial reversal tracking
@@ -4528,26 +4530,30 @@ class LocalDatabaseHelper {
     }).toList();
   }
 
-  Future<void> refreshSalesInvoiceTaxData(List<dynamic> matrix, List<dynamic> rates) async {
+  Future<void> refreshSalesInvoiceTaxData(List<dynamic>? matrix, List<dynamic>? rates) async {
+    if (matrix == null && rates == null) return;
     final db = await instance.database;
     await db.transaction((txn) async {
-      await txn.delete(tableTaxMatrix);
-      await txn.delete(tableTaxRates);
-      
       final batch = txn.batch();
-      for (var item in matrix) {
-        batch.insert(
-          tableTaxMatrix,
-          Map<String, dynamic>.from(item),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+      if (matrix != null) {
+        await txn.delete(tableTaxMatrix);
+        for (var item in matrix) {
+          batch.insert(
+            tableTaxMatrix,
+            Map<String, dynamic>.from(item),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
       }
-      for (var item in rates) {
-        batch.insert(
-          tableTaxRates,
-          Map<String, dynamic>.from(item),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+      if (rates != null) {
+        await txn.delete(tableTaxRates);
+        for (var item in rates) {
+          batch.insert(
+            tableTaxRates,
+            Map<String, dynamic>.from(item),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
       }
       await batch.commit(noResult: true);
     });
@@ -6262,71 +6268,138 @@ class LocalDatabaseHelper {
     });
   }
 
+  static final RegExp _validFinSiteRegex = RegExp(r'^[A-Z]{2,4}$');
+  static final RegExp _validHipoYearMonthRegex = RegExp(r'^(0[1-9]|1[0-2])(2[5-9]|[3-9]\d)$');
+  static const Set<String> _validDocTypes = {'INV', 'CRN', 'RTN'};
+
   Future<void> syncDocumentSequencesHighWaterMark(List<dynamic> rawSequences) async {
+    // 1. Validate & deduplicate incoming sequences in memory (rejects legacy timestamped IDs)
+    final Map<String, ({String docType, String financialSite, String lorryCode, String yearMonth, int seq})> deduped = {};
+    int skippedLegacy = 0;
+
+    for (final item in rawSequences) {
+      if (item is! Map) continue;
+      final docType = (item['docType'] ?? item['DocType'] ?? '').toString().trim().toUpperCase();
+      final financialSite = (item['financialSite'] ?? item['FinancialSite'] ?? '').toString().trim().toUpperCase();
+      final rawLorry = (item['lorryCode'] ?? item['LorryCode'] ?? '00').toString().trim().toUpperCase();
+      final yearMonth = (item['yearMonth'] ?? item['YearMonth'] ?? '').toString().trim();
+      final serverSeq = int.tryParse((item['lastSequence'] ?? item['LastSequence'] ?? 0).toString()) ?? 0;
+
+      if (!_validDocTypes.contains(docType) ||
+          !_validFinSiteRegex.hasMatch(financialSite) ||
+          !_validHipoYearMonthRegex.hasMatch(yearMonth) ||
+          serverSeq <= 0) {
+        skippedLegacy++;
+        continue;
+      }
+
+      // Format lorryCode consistently to match DocumentSequenceService
+      String cleanLorry = rawLorry.replaceAll(RegExp(r'[^0-9]'), '');
+      if (cleanLorry.isEmpty) {
+        cleanLorry = '00';
+      } else if (cleanLorry.length == 1) {
+        cleanLorry = cleanLorry.padLeft(2, '0');
+      } else if (cleanLorry.length > 4) {
+        cleanLorry = cleanLorry.substring(cleanLorry.length - 4);
+      }
+
+      final key = '$docType|$financialSite|$cleanLorry|$yearMonth';
+      final prev = deduped[key];
+      if (prev == null || serverSeq > prev.seq) {
+        deduped[key] = (
+          docType: docType,
+          financialSite: financialSite,
+          lorryCode: cleanLorry,
+          yearMonth: yearMonth,
+          seq: serverSeq,
+        );
+      }
+    }
+
     final db = await database;
+    int initializedCount = 0;
+    int advancedCount = 0;
+    int purgedLegacyCount = 0;
+
     await db.transaction((txn) async {
-      for (final item in rawSequences) {
-        if (item is Map) {
-          final docType = (item['docType'] ?? item['DocType'] ?? '').toString().trim().toUpperCase();
-          final financialSite = (item['financialSite'] ?? item['FinancialSite'] ?? '').toString().trim().toUpperCase();
-          final rawLorry = (item['lorryCode'] ?? item['LorryCode'] ?? '00').toString().trim().toUpperCase();
-          final yearMonth = (item['yearMonth'] ?? item['YearMonth'] ?? '').toString().trim();
-          final serverSeq = int.tryParse((item['lastSequence'] ?? item['LastSequence'] ?? 0).toString()) ?? 0;
+      // 2. Load existing rows ONCE (replaces thousands of per-row SELECTs that locked SQLite)
+      final existingRows = await txn.query(
+        tableDocumentSequences,
+        columns: ['docType', 'financialSite', 'lorryCode', 'yearMonth', 'lastSequence'],
+      );
 
-          // Format lorryCode consistently to match DocumentSequenceService
-          String cleanLorry = rawLorry.replaceAll(RegExp(r'[^0-9]'), '');
-          if (cleanLorry.isEmpty) {
-            cleanLorry = '00';
-          } else if (cleanLorry.length == 1) {
-            cleanLorry = cleanLorry.padLeft(2, '0');
-          } else if (cleanLorry.length > 4) {
-            cleanLorry = cleanLorry.substring(cleanLorry.length - 4);
-          }
+      final Map<String, int> existingMap = {};
+      final batch = txn.batch();
 
-          if (docType.isEmpty || financialSite.isEmpty || yearMonth.isEmpty || serverSeq <= 0) {
-            continue;
-          }
+      for (final row in existingRows) {
+        final dType = (row['docType'] ?? '').toString().trim().toUpperCase();
+        final fSite = (row['financialSite'] ?? '').toString().trim().toUpperCase();
+        final lorry = (row['lorryCode'] ?? '').toString().trim();
+        final ym = (row['yearMonth'] ?? '').toString().trim();
+        final seq = (row['lastSequence'] as num?)?.toInt() ?? 0;
 
-          final existingRows = await txn.query(
+        // Clean up any previously inserted bogus legacy rows (e.g. financialSite='0SJ200825' or yearMonth='1425')
+        if (!_validDocTypes.contains(dType) ||
+            !_validFinSiteRegex.hasMatch(fSite) ||
+            !_validHipoYearMonthRegex.hasMatch(ym)) {
+          batch.delete(
             tableDocumentSequences,
             where: 'docType = ? AND financialSite = ? AND lorryCode = ? AND yearMonth = ?',
-            whereArgs: [docType, financialSite, cleanLorry, yearMonth],
-            limit: 1,
+            whereArgs: [row['docType'], row['financialSite'], row['lorryCode'], row['yearMonth']],
           );
+          purgedLegacyCount++;
+          continue;
+        }
 
-          if (existingRows.isEmpty) {
-            await txn.insert(
-              tableDocumentSequences,
-              {
-                'docType': docType,
-                'financialSite': financialSite,
-                'lorryCode': cleanLorry,
-                'deviceTag': '0',
-                'yearMonth': yearMonth,
-                'lastSequence': serverSeq,
-                'updatedAt': DateTime.now().toIso8601String(),
-              },
-              conflictAlgorithm: ConflictAlgorithm.replace,
-            );
-            debugPrint('LocalDatabaseHelper: Initialized sequence for $docType-$financialSite-$cleanLorry-$yearMonth to server high-water mark $serverSeq');
-          } else {
-            final localSeq = (existingRows.first['lastSequence'] as num?)?.toInt() ?? 0;
-            if (serverSeq > localSeq) {
-              await txn.update(
-                tableDocumentSequences,
-                {
-                  'lastSequence': serverSeq,
-                  'updatedAt': DateTime.now().toIso8601String(),
-                },
-                where: 'docType = ? AND financialSite = ? AND lorryCode = ? AND yearMonth = ?',
-                whereArgs: [docType, financialSite, cleanLorry, yearMonth],
-              );
-              debugPrint('LocalDatabaseHelper: Advanced local sequence for $docType-$financialSite-$cleanLorry-$yearMonth from $localSeq to server high-water mark $serverSeq');
-            }
-          }
+        existingMap['$dType|$fSite|$lorry|$ym'] = seq;
+      }
+
+      final nowIso = DateTime.now().toIso8601String();
+
+      // 3. Queue all inserts/updates into a single batched commit (< 50ms total)
+      for (final entry in deduped.entries) {
+        final item = entry.value;
+        final localSeq = existingMap[entry.key];
+
+        if (localSeq == null) {
+          batch.insert(
+            tableDocumentSequences,
+            {
+              'docType': item.docType,
+              'financialSite': item.financialSite,
+              'lorryCode': item.lorryCode,
+              'deviceTag': '0',
+              'yearMonth': item.yearMonth,
+              'lastSequence': item.seq,
+              'updatedAt': nowIso,
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          initializedCount++;
+        } else if (item.seq > localSeq) {
+          batch.update(
+            tableDocumentSequences,
+            {
+              'lastSequence': item.seq,
+              'updatedAt': nowIso,
+            },
+            where: 'docType = ? AND financialSite = ? AND lorryCode = ? AND yearMonth = ?',
+            whereArgs: [item.docType, item.financialSite, item.lorryCode, item.yearMonth],
+          );
+          advancedCount++;
         }
       }
+
+      if (initializedCount > 0 || advancedCount > 0 || purgedLegacyCount > 0) {
+        await batch.commit(noResult: true);
+      }
     });
+
+    debugPrint(
+      'LocalDatabaseHelper: Document sequences synced in batch — '
+      'initialized=$initializedCount, advanced=$advancedCount, '
+      'skippedLegacy=$skippedLegacy, purgedLegacy=$purgedLegacyCount.',
+    );
   }
 
   /// Computes the signed physical cash in hand for [date] across spot cash invoices,

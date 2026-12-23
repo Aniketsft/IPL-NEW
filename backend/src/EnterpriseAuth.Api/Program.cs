@@ -14,7 +14,9 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.ResponseCompression;
+using Microsoft.Extensions.Caching.Memory;
 using System.IO.Compression;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -113,17 +115,40 @@ builder.Services.AddCors(options =>
 // 1. Data Protection API
 builder.Services.AddDataProtection();
 
-// 2. Global & Endpoint Rate Limiting
+// 2. Partitioned Rate Limiting (per device / user / IP so 50+ tablets syncing concurrently never collide on a shared bucket)
 builder.Services.AddRateLimiter(options => {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddFixedWindowLimiter("FixedPolicy", opt => {
-        opt.PermitLimit = 100;
-        opt.Window = TimeSpan.FromMinutes(1);
-    });
-    options.AddFixedWindowLimiter("AuthPolicy", opt => {
-        opt.PermitLimit = 15;
-        opt.Window = TimeSpan.FromSeconds(15);
-    });
+
+    static string ResolveRateLimitPartitionKey(HttpContext httpContext)
+    {
+        var deviceId = httpContext.Request.Headers["X-Device-Id"].FirstOrDefault()?.Trim();
+        if (!string.IsNullOrEmpty(deviceId)) return $"dev:{deviceId}";
+
+        var userId = httpContext.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (!string.IsNullOrEmpty(userId)) return $"usr:{userId}";
+
+        return $"ip:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
+    }
+
+    options.AddPolicy("FixedPolicy", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: ResolveRateLimitPartitionKey(httpContext),
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 120,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
+
+    options.AddPolicy("AuthPolicy", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: ResolveRateLimitPartitionKey(httpContext),
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 20,
+                Window = TimeSpan.FromSeconds(15),
+                QueueLimit = 0
+            }));
 });
 
 // 3. Fallback Authorization Policy (Secure by default)
@@ -224,10 +249,20 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
                 if (Guid.TryParse(userIdString, out var userId) && Guid.TryParse(tokenVersionString, out var tokenVersion))
                 {
-                    var userTokenVersion = await dbContext.Users
-                        .Where(u => u.Id == userId)
-                        .Select(u => u.TokenVersion)
-                        .FirstOrDefaultAsync();
+                    var memoryCache = context.HttpContext.RequestServices.GetService<IMemoryCache>();
+                    var cacheKey = $"auth_token_version_{userId}";
+                    Guid userTokenVersion;
+
+                    if (memoryCache == null || !memoryCache.TryGetValue(cacheKey, out userTokenVersion))
+                    {
+                        userTokenVersion = await dbContext.Users
+                            .AsNoTracking()
+                            .Where(u => u.Id == userId)
+                            .Select(u => u.TokenVersion)
+                            .FirstOrDefaultAsync();
+
+                        memoryCache?.Set(cacheKey, userTokenVersion, TimeSpan.FromSeconds(30));
+                    }
 
                     if (!isRefreshEndpoint && userTokenVersion != tokenVersion)
                     {
