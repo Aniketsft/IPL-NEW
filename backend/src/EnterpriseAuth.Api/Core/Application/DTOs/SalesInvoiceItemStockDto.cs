@@ -16,5 +16,7 @@ namespace EnterpriseAuth.Api.Core.Application.DTOs
         public string Barcode { get; set; } = string.Empty;
         public string SiteCode { get; set; } = string.Empty;
         public string StockStatus { get; set; } = "A";
+        public DateTime? ExpiryDate { get; set; }
+        public bool IsExpired { get; set; }
     }
 }

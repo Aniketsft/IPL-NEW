@@ -12,6 +12,10 @@ import 'package:enterprise_auth_mobile/features/logistics/presentation/pages/del
 import 'package:enterprise_auth_mobile/features/logistics/presentation/pages/sales_invoice/customer_selection_screen.dart';
 import 'package:enterprise_auth_mobile/features/logistics/presentation/pages/sales_invoice/sales_reports_screen.dart';
 import 'package:enterprise_auth_mobile/features/logistics/presentation/pages/sales_invoice/eod_zgas_screen.dart';
+import 'package:enterprise_auth_mobile/features/logistics/data/services/eod_zgas_service.dart';
+import 'package:enterprise_auth_mobile/features/logistics/domain/services/zgas_batch_builder_service.dart';
+import 'package:enterprise_auth_mobile/core/network_service.dart';
+import 'package:enterprise_auth_mobile/core/utils/currency_formatter.dart';
 import 'package:enterprise_auth_mobile/features/logistics/presentation/pages/sales_invoice/otp_generation_screen.dart';
 import 'package:enterprise_auth_mobile/features/logistics/presentation/widgets/discount_limit_dialog.dart';
 import 'package:enterprise_auth_mobile/core/theme_cubit.dart';
@@ -323,6 +327,117 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _loadLastSync();
       _loadUnsyncedSummary();
     });
+  }
+
+  Future<void> _triggerEodZgasFromHome() async {
+    final today = DateTime.now();
+    ZgasLocalPreviewResult preview;
+    try {
+      preview = await ZgasBatchBuilderService().buildForDate(today);
+    } catch (e) {
+      if (!mounted) return;
+      await SyncSoapErrorModal.showResults(
+        context,
+        batchResult: EodZgasRunResponse.errorToSyncBatchResult(e),
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    final readyCount = preview.readyLineCount;
+    final blockedCount = preview.blockedLines.length;
+
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'End of Day (ZGAS)',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${DateFormat('dd MMM yyyy').format(today)} • ${DeviceInfoService.instance.deviceName}'),
+            const SizedBox(height: 10),
+            Text(
+              readyCount > 0
+                  ? 'Ready: $readyCount line(s) • ${CurrencyFormatter.format(preview.readyTotalAmount)}'
+                  : 'No ready GL lines today.',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            if (blockedCount > 0) ...[
+              const SizedBox(height: 6),
+              Text(
+                '$blockedCount line(s) skipped (waiting for X3).',
+                style: const TextStyle(fontSize: 12, color: Colors.amber),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'cancel'),
+            child: const Text('CANCEL'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'details'),
+            child: const Text('DETAILS'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, 'post'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF10B981),
+              foregroundColor: Colors.black,
+            ),
+            child: const Text('POST NOW', style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+
+    if (!mounted) return;
+    if (choice == 'details') {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => EodZgasScreen(permissions: widget.permissions),
+        ),
+      );
+      _refreshHomeCounters();
+      return;
+    }
+    if (choice != 'post') return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+
+    try {
+      final service = EodZgasService(context.read<NetworkService>());
+      final runResult = await service.submitDeviceBatches(
+        date: today,
+        batches: preview.readyBatches,
+      );
+      if (mounted) Navigator.pop(context); // dismiss progress
+      if (!mounted) return;
+      _refreshHomeCounters();
+      await SyncSoapErrorModal.showResults(
+        context,
+        batchResult: runResult.toSyncBatchResult(),
+        onRetry: runResult.failedBatches > 0 ? _triggerEodZgasFromHome : null,
+      );
+    } catch (e) {
+      if (mounted) Navigator.pop(context); // dismiss progress
+      if (!mounted) return;
+      await SyncSoapErrorModal.showResults(
+        context,
+        batchResult: EodZgasRunResponse.errorToSyncBatchResult(e),
+        onRetry: _triggerEodZgasFromHome,
+      );
+    }
   }
 
   void _triggerExportToX3() {
@@ -738,8 +853,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           Icons.account_balance_rounded,
           null,
           isSyncing: isSyncing,
-          screenBuilder: () => EodZgasScreen(permissions: widget.permissions),
-          subtitle: 'ZGAS SOAP & 1x Print',
+          onTapOverride: _triggerEodZgasFromHome,
+          subtitle: 'Post ZGAS & Details',
         ),
       if (hasOtp)
         _buildMenuButton(

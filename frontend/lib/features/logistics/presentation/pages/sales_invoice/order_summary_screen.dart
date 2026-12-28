@@ -2405,16 +2405,29 @@ class _OrderSummaryScreenState extends State<OrderSummaryScreen> with HardwareSc
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: Colors.blueGrey.withValues(alpha: 0.12),
+                              color: (isDark ? Colors.white : Colors.blueGrey)
+                                  .withValues(alpha: isDark ? 0.08 : 0.09),
                               borderRadius: BorderRadius.circular(4),
                             ),
-                            child: Text(
-                              'Lot: ${item.lotNumber}',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                color: isDark ? Colors.grey[300] : Colors.blueGrey[700],
-                              ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.inventory_2_outlined,
+                                  size: 11,
+                                  color: isDark ? Colors.grey[400] : Colors.blueGrey[600],
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'LOT ${item.lotNumber}',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark ? Colors.grey[300] : Colors.blueGrey[700],
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         if (config.isReturnOrCreditNote ||

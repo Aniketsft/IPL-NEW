@@ -64,6 +64,32 @@ namespace EnterpriseAuth.Api.Controllers
                 ? headerDeviceId
                 : User.FindFirst("DeviceId")?.Value;
 
+            // Defense-in-depth guard: never post JSON to the HEP server if the calling device
+            // has Fiscalisation explicitly turned OFF in MSSQL (DeviceLocations.IsFiscalisationEnabled = 0).
+            var lookupDevId = !string.IsNullOrWhiteSpace(resolvedHeaderDev)
+                ? resolvedHeaderDev.Trim()
+                : request.DeviceId?.Trim();
+            if (!string.IsNullOrWhiteSpace(lookupDevId))
+            {
+                var device = await _dbContext.DeviceLocations
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(d =>
+                        d.IsActive &&
+                        (d.DeviceId == lookupDevId || d.DeviceName == lookupDevId),
+                        cancellationToken);
+                if (device != null && !device.IsFiscalisationEnabled)
+                {
+                    return Ok(new FiscaliseResultDto
+                    {
+                        Success = true,
+                        DocumentNo = request.DocumentNo,
+                        IsFiscalised = false,
+                        HepStatus = "BYPASSED",
+                        StatusMessage = "Fiscalisation is disabled for this device in Device Management."
+                    });
+                }
+            }
+
             var (statusCode, result) = await _fiscalisationService.FiscaliseAsync(
                 request,
                 resolvedHeaderDev,

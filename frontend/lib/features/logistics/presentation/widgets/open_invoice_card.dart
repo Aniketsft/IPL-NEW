@@ -437,8 +437,19 @@ class OpenInvoiceCard extends StatelessWidget {
                             final createdAt = p['createdAt']?.toString() ?? '';
                             final userName = p['userName']?.toString() ?? '';
                             final isSynced = (p['isSynced'] ?? 0) == 1;
+                            final isPostedToX3 = (p['isPostedToX3'] ?? 0) == 1;
+                            final receiptRef = (p['receiptRef'] ?? '').toString().trim();
                             final chequeNo = p['chequeNumber']?.toString() ?? '';
                             final qrRef = p['qrTransactionRef']?.toString() ?? '';
+                            final statusLabel = isPostedToX3
+                                ? 'Posted X3'
+                                : (isSynced ? 'Awaiting EOD' : 'Pending');
+                            final statusColor = isPostedToX3
+                                ? Colors.green
+                                : (isSynced ? Colors.blue : Colors.orange);
+                            final statusIcon = isPostedToX3
+                                ? Icons.cloud_done_rounded
+                                : (isSynced ? Icons.schedule_send_rounded : Icons.cloud_upload_outlined);
 
                             String dateStr = createdAt;
                             try {
@@ -471,8 +482,9 @@ class OpenInvoiceCard extends StatelessWidget {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      method,
+                                      receiptRef.isNotEmpty ? '$method • $receiptRef' : method,
                                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
                                   Text(
@@ -503,17 +515,17 @@ class OpenInvoiceCard extends StatelessWidget {
                                       ],
                                       const Spacer(),
                                       Icon(
-                                        isSynced ? Icons.cloud_done_rounded : Icons.cloud_upload_outlined,
+                                        statusIcon,
                                         size: 14,
-                                        color: isSynced ? Colors.green : Colors.orange,
+                                        color: statusColor,
                                       ),
                                       const SizedBox(width: 4),
                                       Text(
-                                        isSynced ? 'Synced' : 'Pending',
+                                        statusLabel,
                                         style: TextStyle(
                                           fontSize: 10,
                                           fontWeight: FontWeight.w600,
-                                          color: isSynced ? Colors.green : Colors.orange,
+                                          color: statusColor,
                                         ),
                                       ),
                                     ],

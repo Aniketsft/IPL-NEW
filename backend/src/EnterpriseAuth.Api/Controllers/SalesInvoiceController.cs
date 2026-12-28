@@ -184,21 +184,39 @@ namespace EnterpriseAuth.Api.Controllers
             }
 
             // Hard fiscalisation gate: reject X3 SOAP sync unless document is marked fiscalised in HepFiscalInvoices
+            // OR the calling device explicitly has IsFiscalisationEnabled = false in MSSQL (testing/staging).
             if (_fiscalSettings.EnforceX3Gate && string.IsNullOrEmpty(recoveredX3DocId))
             {
-                var isFiscalised = await _dbContext.HepFiscalInvoices
-                    .AsNoTracking()
-                    .AnyAsync(f => f.DocumentNo == payload.InvoiceId && f.IsFiscalised);
-                if (!isFiscalised)
+                var callerDevId = ResolveCallerDeviceId(payload.DeviceId);
+                bool bypassForDevice = false;
+                if (!string.IsNullOrWhiteSpace(callerDevId))
                 {
-                    _logger.LogWarning("X3 Gate rejected un-fiscalised invoice {InvoiceId}", payload.InvoiceId);
-                    return Conflict(new
+                    var dev = await _dbContext.DeviceLocations
+                        .AsNoTracking()
+                        .FirstOrDefaultAsync(d => d.IsActive && (d.DeviceId == callerDevId || d.DeviceName == callerDevId));
+                    bypassForDevice = dev != null && !dev.IsFiscalisationEnabled;
+                }
+
+                if (!bypassForDevice)
+                {
+                    var isFiscalised = await _dbContext.HepFiscalInvoices
+                        .AsNoTracking()
+                        .AnyAsync(f => f.DocumentNo == payload.InvoiceId && f.IsFiscalised);
+                    if (!isFiscalised)
                     {
-                        success = false,
-                        invoiceId = payload.InvoiceId,
-                        errorCode = "ERR_NOT_FISCALISED",
-                        error = $"Invoice '{payload.InvoiceId}' cannot be integrated into Sage X3 because it has not been fiscalised in HEP."
-                    });
+                        _logger.LogWarning("X3 Gate rejected un-fiscalised invoice {InvoiceId}", payload.InvoiceId);
+                        return Conflict(new
+                        {
+                            success = false,
+                            invoiceId = payload.InvoiceId,
+                            errorCode = "ERR_NOT_FISCALISED",
+                            error = $"Invoice '{payload.InvoiceId}' cannot be integrated into Sage X3 because it has not been fiscalised in HEP."
+                        });
+                    }
+                }
+                else
+                {
+                    _logger.LogInformation("X3 Gate bypassed for invoice {InvoiceId} because device {DeviceId} has IsFiscalisationEnabled = false.", payload.InvoiceId, callerDevId);
                 }
             }
 
@@ -640,21 +658,39 @@ namespace EnterpriseAuth.Api.Controllers
                 }
 
                 // Hard fiscalisation gate: reject X3 SOAP sync unless credit note / return is fiscalised in HepFiscalInvoices
+                // OR the calling device explicitly has IsFiscalisationEnabled = false in MSSQL (testing/staging).
                 if (_fiscalSettings.EnforceX3Gate && string.IsNullOrEmpty(recoveredX3DocId))
                 {
-                    var isFiscalised = await _dbContext.HepFiscalInvoices
-                        .AsNoTracking()
-                        .AnyAsync(f => f.DocumentNo == payload.CreditNoteId && f.IsFiscalised);
-                    if (!isFiscalised)
+                    var callerDevId = ResolveCallerDeviceId(payload.DeviceId);
+                    bool bypassForDevice = false;
+                    if (!string.IsNullOrWhiteSpace(callerDevId))
                     {
-                        _logger.LogWarning("X3 Gate rejected un-fiscalised credit note/return {CreditNoteId}", payload.CreditNoteId);
-                        return Conflict(new
+                        var dev = await _dbContext.DeviceLocations
+                            .AsNoTracking()
+                            .FirstOrDefaultAsync(d => d.IsActive && (d.DeviceId == callerDevId || d.DeviceName == callerDevId));
+                        bypassForDevice = dev != null && !dev.IsFiscalisationEnabled;
+                    }
+
+                    if (!bypassForDevice)
+                    {
+                        var isFiscalised = await _dbContext.HepFiscalInvoices
+                            .AsNoTracking()
+                            .AnyAsync(f => f.DocumentNo == payload.CreditNoteId && f.IsFiscalised);
+                        if (!isFiscalised)
                         {
-                            success = false,
-                            creditNoteId = payload.CreditNoteId,
-                            errorCode = "ERR_NOT_FISCALISED",
-                            error = $"Credit note / return '{payload.CreditNoteId}' cannot be integrated into Sage X3 because it has not been fiscalised in HEP."
-                        });
+                            _logger.LogWarning("X3 Gate rejected un-fiscalised credit note/return {CreditNoteId}", payload.CreditNoteId);
+                            return Conflict(new
+                            {
+                                success = false,
+                                creditNoteId = payload.CreditNoteId,
+                                errorCode = "ERR_NOT_FISCALISED",
+                                error = $"Credit note / return '{payload.CreditNoteId}' cannot be integrated into Sage X3 because it has not been fiscalised in HEP."
+                            });
+                        }
+                    }
+                    else
+                    {
+                        _logger.LogInformation("X3 Gate bypassed for credit note/return {CreditNoteId} because device {DeviceId} has IsFiscalisationEnabled = false.", payload.CreditNoteId, callerDevId);
                     }
                 }
 
@@ -1753,6 +1789,7 @@ namespace EnterpriseAuth.Api.Controllers
                         {
                             DocumentType = "OPEN_INVOICE_COLLECTION",
                             DocumentId = docIdKey,
+                            ReceiptRef = string.IsNullOrWhiteSpace(payment.ReceiptRef) ? null : payment.ReceiptRef.Trim(),
                             X3DocumentType = "SINV",
                             X3EntryType = "REC",
                             X3Sign = 2,
@@ -1786,12 +1823,58 @@ namespace EnterpriseAuth.Api.Controllers
 
                 _logger.LogInformation("Received {Count} open invoice payment allocations ({Staged} newly staged for EOD ZGAS) from user {User} on device {Device}.",
                     payments.Count, stagedCount, userName, callerDeviceId);
-                return Ok(new { success = true, syncedCount = payments.Count, stagedCount, paymentIds = payments.Select(p => p.PaymentId).ToList() });
+                return Ok(new
+                {
+                    success = true,
+                    syncedCount = payments.Count,
+                    stagedCount,
+                    postedToX3 = false,
+                    paymentIds = payments.Select(p => p.PaymentId).ToList()
+                });
             }
             catch (System.Exception ex)
             {
                 _logger.LogError(ex, "Error synchronizing open invoice payments");
                 return StatusCode(500, new { error = "An internal error occurred while synchronizing open invoice payments." });
+            }
+        }
+
+        [HttpPost("open-invoices/payments/status")]
+        public async Task<IActionResult> GetOpenInvoicePaymentStatuses([FromBody] List<string>? paymentIds)
+        {
+            if (paymentIds == null || paymentIds.Count == 0)
+                return Ok(new { success = true, statuses = Array.Empty<object>() });
+
+            try
+            {
+                var cleanIds = paymentIds
+                    .Where(id => !string.IsNullOrWhiteSpace(id))
+                    .Select(id => id.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                if (cleanIds.Count == 0)
+                    return Ok(new { success = true, statuses = Array.Empty<object>() });
+
+                var rows = await _dbContext.StagingSalesInvoicePayments
+                    .AsNoTracking()
+                    .Where(p => p.DocumentType == "OPEN_INVOICE_COLLECTION" && cleanIds.Contains(p.DocumentId))
+                    .Select(p => new
+                    {
+                        paymentId = p.DocumentId,
+                        receiptRef = p.ReceiptRef,
+                        isProcessedByX3 = p.IsProcessedByX3,
+                        x3PaymentId = p.X3PaymentId,
+                        soapError = p.SoapError
+                    })
+                    .ToListAsync();
+
+                return Ok(new { success = true, statuses = rows });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error querying open invoice payment statuses");
+                return StatusCode(500, new { success = false, error = "An internal error occurred while checking payment statuses." });
             }
         }
 
@@ -2147,6 +2230,427 @@ namespace EnterpriseAuth.Api.Controllers
                 totalTransactions = run.TotalTransactions,
                 completedAtUtc = run.CompletedAtUtc,
                 canPrintOriginal,
+                hasPrinted = run.HasPrinted,
+                printCount = run.PrintCount,
+                errorSummary = run.ErrorSummary,
+                batches = run.Batches.OrderBy(b => b.TransactionType).Select(b => new
+                {
+                    groupKey = b.GroupKey,
+                    transactionType = b.TransactionType,
+                    entryType = b.EntryType,
+                    journal = b.Journal,
+                    financialSite = b.FinancialSite,
+                    currency = b.Currency,
+                    transactionCount = b.TransactionCount,
+                    totalAmount = b.TotalAmount,
+                    status = b.Status,
+                    x3JournalDocId = b.X3JournalDocId,
+                    soapRequestNumber = b.SoapRequestNumber,
+                    errorMessage = b.ErrorMessage,
+                    processedAtUtc = b.ProcessedAtUtc
+                }).ToList()
+            });
+        }
+
+        /// <summary>
+        /// Device-generated ZGAS relay (multi-device, local SQLite source of truth).
+        /// Processes ONLY the exact batches submitted by the calling tablet — allows partial posting
+        /// (confirmed X3 parent docs are posted; un-integrated docs are blocked & returned).
+        /// </summary>
+        [HttpPost("eod-zgas/submit-device-batches")]
+        public async Task<IActionResult> SubmitDeviceZgasBatches([FromBody] EodZgasDeviceSubmitRequestDto? request)
+        {
+            if (!HasModulePermission("logistics.sales.eod_zgas"))
+            {
+                return Forbid();
+            }
+
+            string? resolvedDeviceId = ResolveCallerDeviceId(request?.DeviceId);
+            if (string.IsNullOrWhiteSpace(resolvedDeviceId))
+            {
+                return BadRequest(new { success = false, error = "DeviceId is required for per-device End of Day." });
+            }
+
+            string targetDate = NormalizeYyyyMmDd(request?.EodDate) ?? DateTime.Now.ToString("yyyyMMdd");
+            string username = User.Claims.FirstOrDefault(c => c.Type == "username")?.Value
+                ?? User.Identity?.Name
+                ?? "system";
+
+            var incomingLines = (request?.Batches ?? new List<EodZgasDeviceBatchDto>())
+                .SelectMany(b => (b.Lines ?? new List<EodZgasDeviceLineDto>())
+                    .Select(l => new { Batch = b, Line = l }))
+                .Where(x => x.Line.Amount > 0)
+                .ToList();
+
+            var validationErrors = new List<string>();
+            if (_zgasSettings.LedgerType <= 0)
+                validationErrors.Add("ZgasGlMapping:LedgerType must be configured (> 0).");
+            if (string.IsNullOrWhiteSpace(_zgasSettings.CustomerCollectiveCode))
+                validationErrors.Add("ZgasGlMapping:CustomerCollectiveCode (SAC) must be configured.");
+            if (string.IsNullOrWhiteSpace(_zgasSettings.CustomerControlAccount))
+                validationErrors.Add("ZgasGlMapping:CustomerControlAccount (ACC) must be configured.");
+
+            if (validationErrors.Count > 0)
+            {
+                return BadRequest(new
+                {
+                    success = false,
+                    errorCode = "ERR_ZGAS_VALIDATION",
+                    error = "ZGAS strict validation failed (zero fallbacks): " + string.Join(" | ", validationErrors),
+                    validationErrors
+                });
+            }
+
+            // Batch-load parent X3 integration status for every INVOICE & CREDIT_NOTE (covers Invoices, Credit Notes, and Returns)
+            var parentDocIds = incomingLines
+                .Where(x =>
+                {
+                    var dt = (x.Line.DocumentType ?? string.Empty).Trim().ToUpperInvariant();
+                    return dt == "INVOICE" || dt == "CREDIT_NOTE" || dt == "RETURN";
+                })
+                .Select(x => (x.Line.DocumentId ?? string.Empty).Trim())
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var parentHeaders = await _dbContext.StagingSalesInvoiceHeaders
+                .AsNoTracking()
+                .Where(h => parentDocIds.Contains(h.InvoiceId))
+                .Select(h => new { h.InvoiceId, h.IsProcessedByX3, h.X3DocumentId })
+                .ToDictionaryAsync(h => h.InvoiceId, StringComparer.OrdinalIgnoreCase);
+
+            var blockedLines = new List<object>();
+            var postedLines = new List<object>();
+            var siteCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var batchMap = new Dictionary<string, ZgasBatchRequest>(StringComparer.OrdinalIgnoreCase);
+            var lineMetaMap = new Dictionary<string, List<(EodZgasDeviceLineDto Line, string SourceTable, string LocalPaymentId)>>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var item in incomingLines)
+            {
+                var line = item.Line;
+                var rawBatch = item.Batch;
+                string normalizedMethod = NormalizeZgasPaymentMethod(line.PaymentMethod);
+                if (string.Equals(normalizedMethod, "CREDIT", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                string docTypeUpper = (line.DocumentType ?? string.Empty).Trim().ToUpperInvariant();
+                string txType;
+                string resolvedX3DocId = (line.X3InvoiceDocumentId ?? string.Empty).Trim();
+
+                if (docTypeUpper == "INVOICE" || docTypeUpper == "CREDIT_NOTE" || docTypeUpper == "RETURN")
+                {
+                    if (!parentHeaders.TryGetValue((line.DocumentId ?? string.Empty).Trim(), out var parent) ||
+                        !parent.IsProcessedByX3 ||
+                        string.IsNullOrWhiteSpace(parent.X3DocumentId))
+                    {
+                        blockedLines.Add(new
+                        {
+                            sourceTable = line.SourceTable,
+                            localPaymentId = line.LocalPaymentId,
+                            documentType = docTypeUpper,
+                            documentId = line.DocumentId,
+                            customerCode = line.CustomerCode,
+                            paymentMethod = normalizedMethod,
+                            amount = Math.Round(line.Amount, 2, MidpointRounding.AwayFromZero),
+                            reason = "Parent document has not been successfully integrated into Sage X3 yet."
+                        });
+                        continue;
+                    }
+                    resolvedX3DocId = parent.X3DocumentId!;
+                    txType = (docTypeUpper == "CREDIT_NOTE" || docTypeUpper == "RETURN")
+                        ? "CREDIT_NOTE_REFUND"
+                        : "INVOICE_RECEIPT";
+
+                    if (txType == "CREDIT_NOTE_REFUND" && normalizedMethod != "CASH" && normalizedMethod != "CHEQUE")
+                    {
+                        continue;
+                    }
+                }
+                else
+                {
+                    txType = "OPEN_INVOICE_COLLECTION";
+                    if (string.IsNullOrWhiteSpace(resolvedX3DocId))
+                        resolvedX3DocId = (line.DocumentId ?? string.Empty).Trim();
+                    if (string.IsNullOrWhiteSpace(resolvedX3DocId))
+                    {
+                        blockedLines.Add(new
+                        {
+                            sourceTable = line.SourceTable,
+                            localPaymentId = line.LocalPaymentId,
+                            documentType = "OPEN_INVOICE_COLLECTION",
+                            documentId = line.DocumentId,
+                            customerCode = line.CustomerCode,
+                            paymentMethod = normalizedMethod,
+                            amount = Math.Round(line.Amount, 2, MidpointRounding.AwayFromZero),
+                            reason = "Missing Sage X3 invoice document reference."
+                        });
+                        continue;
+                    }
+                }
+
+                if (!_zgasSettings.TransactionTypes.TryGetValue(txType, out var txCfg) ||
+                    string.IsNullOrWhiteSpace(txCfg.EntryType))
+                {
+                    validationErrors.Add($"ZgasGlMapping:TransactionTypes:{txType}:EntryType is missing.");
+                    continue;
+                }
+
+                if (!_zgasSettings.MethodAccounts.TryGetValue(normalizedMethod, out var methodCfg) ||
+                    string.IsNullOrWhiteSpace(methodCfg.Account))
+                {
+                    validationErrors.Add($"No GL Account configured under ZgasGlMapping:MethodAccounts for '{normalizedMethod}'.");
+                    continue;
+                }
+
+                string journal = !string.IsNullOrWhiteSpace(methodCfg.Journal)
+                    ? methodCfg.Journal.Trim().ToUpperInvariant()
+                    : txCfg.Journal.Trim().ToUpperInvariant();
+                if (string.IsNullOrWhiteSpace(journal))
+                {
+                    validationErrors.Add($"No Journal (JOU) configured for '{txType}' / '{normalizedMethod}'.");
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(line.CustomerCode))
+                {
+                    validationErrors.Add($"Document '{line.DocumentId}': CustomerCode (BPR) is missing.");
+                    continue;
+                }
+
+                string rawSiteKey = (rawBatch.FinancialSite ?? string.Empty).Trim().ToUpperInvariant();
+                if (!siteCache.TryGetValue(rawSiteKey, out var financialSite))
+                {
+                    try
+                    {
+                        financialSite = await _soapService.ResolveStrictFinancialSiteAsync(rawBatch.FinancialSite);
+                        siteCache[rawSiteKey] = financialSite;
+                    }
+                    catch (Exception siteEx)
+                    {
+                        validationErrors.Add($"Document '{line.DocumentId}': {siteEx.Message}");
+                        continue;
+                    }
+                }
+
+                string entryType = txCfg.EntryType.Trim().ToUpperInvariant();
+                string currency = string.IsNullOrWhiteSpace(rawBatch.Currency) ? "MUR" : rawBatch.Currency.Trim().ToUpperInvariant();
+                string groupKey = $"{txType}|{financialSite}|{currency}|{entryType}|{journal}";
+
+                if (!batchMap.TryGetValue(groupKey, out var batch))
+                {
+                    batch = new ZgasBatchRequest
+                    {
+                        GroupKey = groupKey,
+                        TransactionType = txType,
+                        EntryType = entryType,
+                        Journal = journal,
+                        FinancialSite = financialSite,
+                        Currency = currency,
+                        AccountingDate = targetDate
+                    };
+                    batchMap[groupKey] = batch;
+                    lineMetaMap[groupKey] = new List<(EodZgasDeviceLineDto, string, string)>();
+                }
+
+                batch.Lines.Add(new ZgasBatchLineItem
+                {
+                    DocumentId = line.DocumentId,
+                    X3InvoiceDocumentId = resolvedX3DocId,
+                    CustomerCode = line.CustomerCode.Trim(),
+                    CustomerName = line.CustomerName,
+                    PaymentMethod = line.PaymentMethod,
+                    NormalizedMethod = normalizedMethod,
+                    MethodGlAccount = methodCfg.Account.Trim(),
+                    Amount = line.Amount,
+                    ChequeNumber = line.ChequeNumber,
+                    QrTransactionRef = line.QrTransactionRef
+                });
+                lineMetaMap[groupKey].Add((line, line.SourceTable, line.LocalPaymentId));
+            }
+
+            if (validationErrors.Count > 0)
+            {
+                return BadRequest(new
+                {
+                    success = false,
+                    errorCode = "ERR_ZGAS_VALIDATION",
+                    error = "ZGAS strict validation failed (zero fallbacks): " + string.Join(" | ", validationErrors.Distinct()),
+                    validationErrors = validationErrors.Distinct().ToList(),
+                    blockedLines
+                });
+            }
+
+            var existingRun = await _dbContext.SalesEodZgasRuns
+                .Include(r => r.Batches)
+                .FirstOrDefaultAsync(r => r.EodDate == targetDate && r.DeviceId == resolvedDeviceId);
+
+            string runSite = batchMap.Values.FirstOrDefault()?.FinancialSite ?? "";
+            SalesEodZgasRun run;
+            if (existingRun == null)
+            {
+                run = new SalesEodZgasRun
+                {
+                    Id = Guid.NewGuid(),
+                    EodDate = targetDate,
+                    DeviceId = resolvedDeviceId,
+                    SiteCode = runSite,
+                    Status = "IN_PROGRESS",
+                    TriggeredBy = username,
+                    StartedAtUtc = DateTime.UtcNow
+                };
+                _dbContext.SalesEodZgasRuns.Add(run);
+            }
+            else
+            {
+                run = existingRun;
+                run.Status = "IN_PROGRESS";
+                run.TriggeredBy = username;
+                if (string.IsNullOrWhiteSpace(run.SiteCode) && !string.IsNullOrWhiteSpace(runSite))
+                    run.SiteCode = runSite;
+            }
+            await _dbContext.SaveChangesAsync();
+
+            var batchErrors = new List<string>();
+            int postedBatchCount = 0;
+
+            foreach (var batchReq in batchMap.Values)
+            {
+                var existingBatch = run.Batches.FirstOrDefault(b =>
+                    string.Equals(b.GroupKey, batchReq.GroupKey, StringComparison.OrdinalIgnoreCase));
+
+                if (existingBatch != null && string.Equals(existingBatch.Status, "SUCCESS", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Idempotency: return already-posted journal doc ID without re-sending SOAP
+                    foreach (var meta in lineMetaMap[batchReq.GroupKey])
+                    {
+                        postedLines.Add(new
+                        {
+                            sourceTable = meta.SourceTable,
+                            localPaymentId = meta.LocalPaymentId,
+                            documentId = meta.Line.DocumentId,
+                            x3JournalDocId = existingBatch.X3JournalDocId
+                        });
+                    }
+                    continue;
+                }
+
+                decimal batchTotal = batchReq.Lines.Sum(l => Math.Round(l.Amount, 2, MidpointRounding.AwayFromZero));
+                if (existingBatch == null)
+                {
+                    existingBatch = new SalesEodZgasBatch
+                    {
+                        Id = Guid.NewGuid(),
+                        RunId = run.Id,
+                        GroupKey = batchReq.GroupKey,
+                        TransactionType = batchReq.TransactionType,
+                        EntryType = batchReq.EntryType,
+                        Journal = batchReq.Journal,
+                        FinancialSite = batchReq.FinancialSite,
+                        Currency = batchReq.Currency,
+                        TransactionCount = batchReq.Lines.Count,
+                        TotalAmount = batchTotal,
+                        Status = "PENDING"
+                    };
+                    run.Batches.Add(existingBatch);
+                    _dbContext.SalesEodZgasBatches.Add(existingBatch);
+                    await _dbContext.SaveChangesAsync();
+                }
+
+                var soapResult = await _soapService.ImportAccountingEntryBatchZgasAsync(batchReq);
+                existingBatch.ProcessedAtUtc = DateTime.UtcNow;
+
+                if (soapResult.Success)
+                {
+                    postedBatchCount++;
+                    existingBatch.Status = "SUCCESS";
+                    existingBatch.X3JournalDocId = soapResult.DocumentId;
+                    existingBatch.SoapRequestNumber = soapResult.RequestNumber;
+                    existingBatch.ErrorMessage = null;
+
+                    var docIdsForBatch = lineMetaMap[batchReq.GroupKey]
+                        .Select(m => m.Line.DocumentId)
+                        .Where(id => !string.IsNullOrWhiteSpace(id))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+
+                    // Best-effort sync matching staging payment rows so post-EOD balance reconciliation flips to posted
+                    if (docIdsForBatch.Count > 0)
+                    {
+                        var stagingMatches = await _dbContext.StagingSalesInvoicePayments
+                            .Where(p => !p.IsProcessedByX3 && (docIdsForBatch.Contains(p.DocumentId) ||
+                                        (p.DocumentType == "OPEN_INVOICE_COLLECTION" && lineMetaMap[batchReq.GroupKey].Select(m => m.LocalPaymentId).Contains(p.DocumentId))))
+                            .ToListAsync();
+                        foreach (var sp in stagingMatches)
+                        {
+                            sp.IsProcessedByX3 = true;
+                            sp.IsSynced = 1;
+                            sp.X3PaymentId = soapResult.DocumentId;
+                            sp.SoapRequestNumber = soapResult.RequestNumber;
+                            sp.SoapError = null;
+                        }
+                    }
+
+                    foreach (var meta in lineMetaMap[batchReq.GroupKey])
+                    {
+                        postedLines.Add(new
+                        {
+                            sourceTable = meta.SourceTable,
+                            localPaymentId = meta.LocalPaymentId,
+                            documentId = meta.Line.DocumentId,
+                            x3JournalDocId = soapResult.DocumentId
+                        });
+                    }
+                }
+                else
+                {
+                    string errMsg = !string.IsNullOrWhiteSpace(soapResult.TechnicalError)
+                        ? soapResult.TechnicalError
+                        : string.Join(" | ", soapResult.Messages);
+                    if (string.IsNullOrWhiteSpace(errMsg))
+                        errMsg = "Sage X3 ZGAS import returned unsuccessful status.";
+
+                    existingBatch.Status = "FAILED";
+                    existingBatch.SoapRequestNumber = soapResult.RequestNumber;
+                    existingBatch.ErrorMessage = errMsg;
+                    batchErrors.Add($"{batchReq.TransactionType}: {errMsg}");
+                }
+
+                await _dbContext.SaveChangesAsync();
+            }
+
+            run.TotalBatches = run.Batches.Count;
+            run.SucceededBatches = run.Batches.Count(b => string.Equals(b.Status, "SUCCESS", StringComparison.OrdinalIgnoreCase));
+            run.FailedBatches = run.Batches.Count(b => !string.Equals(b.Status, "SUCCESS", StringComparison.OrdinalIgnoreCase));
+            run.TotalTransactions = run.Batches.Sum(b => b.TransactionCount);
+
+            if (run.FailedBatches == 0)
+            {
+                run.Status = "COMPLETED";
+                run.CompletedAtUtc = DateTime.UtcNow;
+                run.ErrorSummary = null;
+            }
+            else
+            {
+                run.Status = "PARTIAL_FAILED";
+                run.ErrorSummary = string.Join(" || ", batchErrors);
+            }
+
+            await _dbContext.SaveChangesAsync();
+
+            return Ok(new
+            {
+                success = run.FailedBatches == 0,
+                eodDate = run.EodDate,
+                deviceId = run.DeviceId,
+                status = run.Status,
+                totalBatches = run.TotalBatches,
+                succeededBatches = run.SucceededBatches,
+                failedBatches = run.FailedBatches,
+                postedBatchCount,
+                postedLines,
+                blockedLines,
+                blockedCount = blockedLines.Count,
+                canPrintOriginal = run.FailedBatches == 0 && !run.HasPrinted,
                 hasPrinted = run.HasPrinted,
                 printCount = run.PrintCount,
                 errorSummary = run.ErrorSummary,

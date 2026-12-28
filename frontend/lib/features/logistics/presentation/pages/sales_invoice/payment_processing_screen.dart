@@ -849,6 +849,16 @@ class _PaymentProcessingScreenState extends State<PaymentProcessingScreen> {
       await batch.commit(noResult: true);
       _pendingFiscalDocId = null;
 
+      // Immediately reflect credit sales in the customer's local effective balance offline
+      if (hasCredit) {
+        final custCode = cartState.customer?['code']?.toString().trim() ?? '';
+        if (custCode.isNotEmpty) {
+          try {
+            await LocalDatabaseHelper.instance.refreshCustomerEffectiveBalance(custCode);
+          } catch (_) {}
+        }
+      }
+
       if (cartState.originalDocumentId != null) {
         final service = SISalesOrderService();
         final orderId = int.tryParse(cartState.originalDocumentId!);
@@ -1011,6 +1021,8 @@ class _PaymentProcessingScreenState extends State<PaymentProcessingScreen> {
       final siteCode = authState is Authenticated ? (authState.siteCode ?? '') : '';
       final deviceId = DeviceInfoService.instance.deviceInfo;
       final now = DateTime.now().toIso8601String();
+      final receiptRef =
+          'REC-${DateFormat('yyMMddHHmmss').format(DateTime.now())}-${const Uuid().v4().substring(0, 4).toUpperCase()}';
 
       if (isZeroOffset) {
         for (final doc in widget.openInvoiceDocuments!) {
@@ -1019,6 +1031,7 @@ class _PaymentProcessingScreenState extends State<PaymentProcessingScreen> {
 
           final paymentData = {
             'paymentId': const Uuid().v4(),
+            'receiptRef': receiptRef,
             'documentNo': doc.documentNo,
             'customerNo': doc.customerNo,
             'amount': allocated,
@@ -1034,6 +1047,7 @@ class _PaymentProcessingScreenState extends State<PaymentProcessingScreen> {
             'userName': userName,
             'deviceId': deviceId,
             'isSynced': 0,
+            'isPostedToX3': 0,
           };
 
           await LocalDatabaseHelper.instance.recordOpenInvoicePayment(paymentData);
@@ -1063,6 +1077,7 @@ class _PaymentProcessingScreenState extends State<PaymentProcessingScreen> {
 
             final paymentData = {
               'paymentId': const Uuid().v4(),
+              'receiptRef': receiptRef,
               'documentNo': doc.documentNo,
               'customerNo': doc.customerNo,
               'amount': double.parse(applyAmount.toStringAsFixed(2)),
@@ -1080,6 +1095,7 @@ class _PaymentProcessingScreenState extends State<PaymentProcessingScreen> {
               'userName': userName,
               'deviceId': deviceId,
               'isSynced': 0,
+              'isPostedToX3': 0,
             };
 
             await LocalDatabaseHelper.instance.recordOpenInvoicePayment(paymentData);
@@ -1134,8 +1150,6 @@ class _PaymentProcessingScreenState extends State<PaymentProcessingScreen> {
         'reference': p.qrTransactionRef,
       }).toList();
 
-      final receiptRef = 'REC-${DateTime.now().millisecondsSinceEpoch.toString().substring(5)}';
-
       await showDialog(
         context: context,
         barrierDismissible: false,
@@ -1153,38 +1167,124 @@ class _PaymentProcessingScreenState extends State<PaymentProcessingScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Successfully recorded settlement across ${settledDocsData.length} document(s).',
-                style: const TextStyle(fontSize: 13),
+                'Receipt: $receiptRef',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 2),
+              Text(
+                'Recorded settlement across ${settledDocsData.length} document(s).',
+                style: const TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              const SizedBox(height: 10),
               if (custName.isNotEmpty || custCode.isNotEmpty) ...[
                 Text(
                   'Customer: ${custName.isNotEmpty ? custName : custCode} ($custCode)',
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 8),
               ],
-              if (!isZeroOffset) ...[
-                Text(
-                  'Payment Methods: ${_payments.map((p) => p.method).toSet().join(", ")}',
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+              // Per-invoice allocation breakdown
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.grey.withOpacity(0.25)),
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'Total Paid: ${currencyFormat.format(totalPaid)}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                    color: Colors.green.shade700,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 180),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Row(
+                          children: [
+                            Expanded(flex: 3, child: Text('Invoice', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey))),
+                            Expanded(flex: 2, child: Text('Applied', textAlign: TextAlign.right, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey))),
+                            Expanded(flex: 2, child: Text('Bal. Due', textAlign: TextAlign.right, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey))),
+                          ],
+                        ),
+                        const Divider(height: 10),
+                        ...settledDocsData.map((d) {
+                          final orig = ((d['originalDue'] as num?)?.toDouble() ?? 0.0).abs();
+                          final applied = (d['settledAmount'] as num?)?.toDouble() ?? 0.0;
+                          final rem = (orig - applied) > 0.001 ? (orig - applied) : 0.0;
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  flex: 3,
+                                  child: Text(
+                                    (d['documentNo'] ?? '').toString(),
+                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                Expanded(
+                                  flex: 2,
+                                  child: Text(
+                                    currencyFormat.format(applied),
+                                    textAlign: TextAlign.right,
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.green.shade700),
+                                  ),
+                                ),
+                                Expanded(
+                                  flex: 2,
+                                  child: Text(
+                                    currencyFormat.format(rem),
+                                    textAlign: TextAlign.right,
+                                    style: const TextStyle(fontSize: 11, color: Colors.grey),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
                   ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (!isZeroOffset) ...[
+                ...tendersData.map((t) => Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Paid by ${(t['method'] ?? 'CASH').toString().toUpperCase()}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          Text(
+                            currencyFormat.format((t['amount'] as num?)?.toDouble() ?? 0.0),
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    )),
+                const Divider(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Total Paid', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    Text(
+                      currencyFormat.format(totalPaid),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: Colors.green.shade700,
+                      ),
+                    ),
+                  ],
                 ),
               ] else ...[
                 const Text(
                   'Offset: Balance cleared via Credit Notes.',
-                  style: TextStyle(fontWeight: FontWeight.bold),
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                 ),
               ],
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
@@ -1197,7 +1297,7 @@ class _PaymentProcessingScreenState extends State<PaymentProcessingScreen> {
                     SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        'Saved locally offline. Ready to print slip and will synchronize on next sync.',
+                        'Customer balance & amount due updated locally offline. Posted to Sage X3 at End of Day (ZGAS).',
                         style: TextStyle(fontSize: 11, color: Colors.grey),
                       ),
                     ),

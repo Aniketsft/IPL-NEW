@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../data/models/sales_invoice_item_stock_model.dart';
 import '../../../data/repositories/sales_invoice_product_repository.dart';
 import '../../../domain/models/stock_status.dart';
+import '../../widgets/stock_status_badges.dart';
 import '../../../../../core/network_service.dart';
 import '../../../../../core/secure_storage_service.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -175,10 +176,20 @@ class _LotSelectionScreenState extends State<LotSelectionScreen> {
   }
 
   Widget _buildLotCard(SalesInvoiceItemStockModel lot, bool isDark, ThemeData theme) {
-    final status = StockStatus.fromCode(lot.stockStatus);
-    final bool isSellable = StockStatus.isRawSellable(lot.stockStatus);
+    final eval = StockStatus.evaluateLot(
+      stockStatus: lot.stockStatus,
+      expiryDate: lot.expiryDate,
+    );
+    final status = eval.status;
+    final bool isSellable = eval.isSellable;
     final bool selectable = widget.allowNonSellable || isSellable;
-    final statusColor = status.badgeColor(isDark: isDark);
+    final accentColor = StockStatusStrip.accentColorFor(
+      status: status,
+      isExpired: eval.isExpired,
+      isExpiringToday: eval.isExpiringToday,
+      isDark: isDark,
+    );
+    final Color qtyAccent = selectable ? theme.primaryColor : (eval.isExpired ? Colors.redAccent : Colors.blueGrey);
 
     return InkWell(
       onTap: () {
@@ -187,90 +198,193 @@ class _LotSelectionScreenState extends State<LotSelectionScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                '${status.shortLabel} cannot be sold. Only Status A (Approved) lots can be added to a sale.',
+                eval.isExpired
+                    ? 'Expired on ${eval.expiryLabel} — cannot be sold.'
+                    : '${eval.statusBadgeLabel} cannot be sold. Only non-expired Status A lots can be added to a sale.',
               ),
-              backgroundColor: statusColor,
+              backgroundColor: accentColor,
             ),
           );
           return;
         }
         Navigator.pop(context, lot);
       },
-      borderRadius: BorderRadius.circular(4),
+      borderRadius: BorderRadius.circular(10),
       child: Opacity(
-        opacity: selectable ? 1.0 : 0.72,
+        opacity: selectable ? 1.0 : 0.78,
         child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: isDark ? Colors.grey[900] : Colors.white,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: selectable ? Colors.grey.withOpacity(0.3) : statusColor.withOpacity(0.45),
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1C1F26) : Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selectable
+                  ? (isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.08))
+                  : accentColor.withValues(alpha: 0.35),
+            ),
           ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'LOT NUMBER',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.blueGrey[400],
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: statusColor.withOpacity(0.14),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: statusColor.withOpacity(0.45)),
-                      ),
-                      child: Text(
-                        selectable ? status.shortLabel : '${status.shortLabel} • View Only',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: statusColor,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                Flexible(
-                  child: Container(
-                    margin: const EdgeInsets.only(left: 8),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.grey.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                Container(width: 3.5, color: accentColor),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.warehouse_outlined, size: 14, color: Colors.blueGrey[600]),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            lot.warehouseName.isNotEmpty 
-                                ? '${lot.warehouse} - ${lot.warehouseName}' 
-                                : (lot.warehouse.isNotEmpty ? lot.warehouse : 'N/A'),
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.blueGrey[600],
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'LOT NUMBER',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.blueGrey[400],
+                                letterSpacing: 0.5,
+                              ),
                             ),
-                            overflow: TextOverflow.ellipsis,
+                            Flexible(
+                              child: Container(
+                                margin: const EdgeInsets.only(left: 8),
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: Colors.grey.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(5),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.warehouse_outlined, size: 13, color: Colors.blueGrey[400]),
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        lot.warehouseName.isNotEmpty
+                                            ? '${lot.warehouse} - ${lot.warehouseName}'
+                                            : (lot.warehouse.isNotEmpty ? lot.warehouse : 'N/A'),
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: isDark ? Colors.grey[300] : Colors.blueGrey[700],
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          lot.lotNumber.isNotEmpty ? lot.lotNumber : 'N/A',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: selectable
+                                ? (isDark ? Colors.white : Colors.black87)
+                                : (isDark ? Colors.grey[300] : Colors.blueGrey[700]),
                           ),
+                        ),
+                        const SizedBox(height: 8),
+                        StockStatusStrip(
+                          stockStatus: lot.stockStatus,
+                          expiryDate: lot.expiryDate,
+                          compact: true,
+                          trailing: !selectable
+                              ? Text(
+                                  '• View only',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark ? Colors.grey[500] : Colors.grey[600],
+                                  ),
+                                )
+                              : null,
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'LOCATION',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.blueGrey[400],
+                                      letterSpacing: 0.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    lot.location.isNotEmpty ? lot.location : 'N/A',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark ? Colors.grey[300] : Colors.blueGrey[800],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'TYPE',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.blueGrey[400],
+                                      letterSpacing: 0.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    lot.locationType.isNotEmpty ? lot.locationType : 'Standard Storage',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: isDark ? Colors.grey[400] : Colors.blueGrey[700],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: qtyAccent.withValues(alpha: isDark ? 0.14 : 0.09),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    'QUANTITY',
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: qtyAccent,
+                                      letterSpacing: 0.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${lot.totalQty % 1 == 0 ? lot.totalQty.toInt().toString() : lot.totalQty.toStringAsFixed(2)} ${widget.salesUnit}',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: qtyAccent,
+                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -278,98 +392,8 @@ class _LotSelectionScreenState extends State<LotSelectionScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              lot.lotNumber.isNotEmpty ? lot.lotNumber : 'N/A',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : Colors.black87,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'LOCATION',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.blueGrey[400],
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        lot.location.isNotEmpty ? lot.location : 'N/A',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.grey[300] : Colors.blueGrey[800],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'TYPE',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.blueGrey[400],
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        lot.locationType.isNotEmpty ? lot.locationType : 'Standard Storage',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: isDark ? Colors.grey[400] : Colors.blueGrey[700],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: theme.primaryColor.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: theme.primaryColor.withOpacity(0.3)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Text(
-                        'QUANTITY',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: theme.primaryColor,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${lot.totalQty % 1 == 0 ? lot.totalQty.toInt().toString() : lot.totalQty.toStringAsFixed(2)} ${widget.salesUnit}',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          color: theme.primaryColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
-      ),
       ),
     );
   }

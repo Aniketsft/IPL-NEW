@@ -111,6 +111,21 @@ class FiscalisationService {
     required List<Map<String, dynamic>> lines,
     List<Map<String, dynamic>> payments = const [],
   }) async {
+    // Per-device testing switch controlled strictly by Admin in Devices (MSSQL).
+    // When OFF, bypass posting JSON to the HEP server and waiting for a response.
+    if (!DeviceInfoService.instance.isFiscalisationEnabled) {
+      debugPrint(
+        'FiscalisationService: BYPASSED for $documentNo (device isFiscalisationEnabled = false).',
+      );
+      return FiscalisationResult(
+        documentNo: documentNo,
+        isFiscalised: false,
+        hepStatus: 'BYPASSED',
+        statusMessage: 'Fiscalisation bypassed (disabled for this device).',
+        qrCodeBase64: '',
+      );
+    }
+
     await _ensureOnlineSession();
 
     final resolvedDeviceId = (deviceId != null && deviceId.trim().isNotEmpty)

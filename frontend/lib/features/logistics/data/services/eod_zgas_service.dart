@@ -2,6 +2,9 @@ import 'package:dio/dio.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/network_service.dart';
 import '../../../../core/services/device_info_service.dart';
+import '../local/local_database_helper.dart';
+import '../repositories/sales_invoice_sync_repository.dart';
+import '../../domain/services/zgas_batch_builder_service.dart';
 
 class EodZgasMethodBreakdown {
   final String method;
@@ -285,6 +288,7 @@ class EodZgasRunResponse {
   final int printCount;
   final String? errorSummary;
   final List<EodZgasBatchResult> batches;
+  final List<Map<String, dynamic>> blockedLines;
 
   const EodZgasRunResponse({
     required this.success,
@@ -298,7 +302,98 @@ class EodZgasRunResponse {
     required this.printCount,
     this.errorSummary,
     required this.batches,
+    this.blockedLines = const [],
   });
+
+  /// Converts ZGAS SOAP run output into the app's standard [SyncBatchResult]
+  /// so all SOAP results and errors render through [SyncSoapErrorModal].
+  SyncBatchResult toSyncBatchResult() {
+    final List<SyncEntityReport> reports = [];
+    final List<String> successes = [];
+    final List<String> failures = [];
+
+    for (final b in batches) {
+      if (b.isSuccess) {
+        final docId = (b.x3JournalDocId ?? '').trim().isNotEmpty ? b.x3JournalDocId!.trim() : b.displayTitle;
+        successes.add(docId);
+        reports.add(SyncEntityReport(
+          entityName: b.displayTitle,
+          direction: SyncDirection.upload,
+          status: SyncStatus.success,
+          count: b.transactionCount,
+          documentId: docId,
+          messages: [
+            'Journal: $docId (TYP: ${b.entryType}, JOU: ${b.journal}, FCY: ${b.financialSite})',
+          ],
+        ));
+      } else {
+        final err = (b.errorMessage ?? 'ZGAS SOAP import failed.').trim();
+        failures.add('${b.displayTitle}: $err');
+        reports.add(SyncEntityReport(
+          entityName: b.displayTitle,
+          direction: SyncDirection.upload,
+          status: SyncStatus.failed,
+          count: b.transactionCount,
+          errorCode: 'ERR_UPLOAD_ZGAS',
+          userMessage: err,
+          technicalDetails: err,
+          messages: [err],
+        ));
+      }
+    }
+
+    for (final bl in blockedLines) {
+      final docType = (bl['documentType'] ?? 'DOCUMENT').toString();
+      final docId = (bl['documentId'] ?? '').toString();
+      final reason = (bl['reason'] ?? 'Parent document not yet integrated in Sage X3.').toString();
+      reports.add(SyncEntityReport(
+        entityName: '$docType $docId',
+        direction: SyncDirection.upload,
+        status: SyncStatus.skipped,
+        errorCode: 'ERR_PARENT_NOT_IN_X3',
+        userMessage: reason,
+        technicalDetails: reason,
+        messages: [reason],
+      ));
+    }
+
+    if (reports.isEmpty) {
+      reports.add(const SyncEntityReport(
+        entityName: 'End of Day (ZGAS)',
+        direction: SyncDirection.upload,
+        status: SyncStatus.success,
+        count: 0,
+        messages: ['No ready GL lines to post today.'],
+      ));
+    }
+
+    return SyncBatchResult(
+      successes: successes,
+      failures: failures,
+      errorMessage: errorSummary,
+      reports: reports,
+    );
+  }
+
+  /// Wraps any unexpected transport/API failure into a standard [SyncBatchResult].
+  static SyncBatchResult errorToSyncBatchResult(Object error) {
+    final msg = error.toString().replaceFirst('Exception: ', '').trim();
+    return SyncBatchResult(
+      failures: [msg],
+      errorMessage: msg,
+      reports: [
+        SyncEntityReport(
+          entityName: 'End of Day (ZGAS)',
+          direction: SyncDirection.upload,
+          status: SyncStatus.failed,
+          errorCode: 'ERR_ZGAS_REQUEST',
+          userMessage: msg,
+          technicalDetails: msg,
+          messages: [msg],
+        ),
+      ],
+    );
+  }
 
   factory EodZgasRunResponse.fromJson(Map<String, dynamic> json) {
     return EodZgasRunResponse(
@@ -314,6 +409,10 @@ class EodZgasRunResponse {
       errorSummary: json['errorSummary']?.toString(),
       batches: ((json['batches'] as List?) ?? const [])
           .map((e) => EodZgasBatchResult.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+      blockedLines: ((json['blockedLines'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
           .toList(),
     );
   }
@@ -340,6 +439,39 @@ class EodZgasService {
       },
     );
     return EodZgasStatusModel.fromJson(Map<String, dynamic>.from(response.data as Map));
+  }
+
+  Future<EodZgasRunResponse> submitDeviceBatches({
+    required DateTime date,
+    required List<ZgasDeviceBatch> batches,
+  }) async {
+    final eodDate = _formatDate(date);
+    final deviceId = _resolveDeviceId();
+    try {
+      final response = await _networkService.dio.post(
+        'SalesInvoice/eod-zgas/submit-device-batches',
+        data: {
+          'eodDate': eodDate,
+          if (deviceId.isNotEmpty) 'deviceId': deviceId,
+          'batches': batches.map((b) => b.toJson()).toList(),
+        },
+      );
+      final map = Map<String, dynamic>.from(response.data as Map);
+      final postedLines = ((map['postedLines'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      if (postedLines.isNotEmpty) {
+        await LocalDatabaseHelper.instance.markLocalZgasLinesPosted(postedLines);
+      }
+      return EodZgasRunResponse.fromJson(map);
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      if (data is Map && data['error'] != null) {
+        throw Exception(data['error'].toString());
+      }
+      rethrow;
+    }
   }
 
   Future<EodZgasRunResponse> runEodZgas({DateTime? date}) async {

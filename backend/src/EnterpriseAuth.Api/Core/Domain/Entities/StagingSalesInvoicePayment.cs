@@ -13,6 +13,9 @@ namespace EnterpriseAuth.Api.Core.Domain.Entities
 
         public int? LocalPaymentId { get; set; }
 
+        [MaxLength(100)]
+        public string? ReceiptRef { get; set; } // Shared ID across all invoice allocations in one receipt
+
         [Required]
         [MaxLength(50)]
         public string DocumentType { get; set; } = "INVOICE"; // INVOICE or CREDIT_NOTE

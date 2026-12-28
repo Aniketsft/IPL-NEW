@@ -46,7 +46,37 @@ namespace EnterpriseAuth.Api.Controllers
             return _secretProtector.MaskApiKey(apiKey);
         }
 
-        private DeviceLocationDto MapDeviceDto(DeviceLocation d)
+        private static readonly HashSet<string> AllowedDevicePermissionKeys = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "sales.offline_collection",
+            "sales.allow_returns",
+            "device.diagnostics"
+        };
+
+        private async Task<Dictionary<string, Dictionary<string, bool>>> LoadPermissionsMapAsync(IEnumerable<string> deviceIds)
+        {
+            var ids = deviceIds.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (ids.Count == 0) return new Dictionary<string, Dictionary<string, bool>>(StringComparer.OrdinalIgnoreCase);
+
+            var rows = await _context.DevicePermissions
+                .AsNoTracking()
+                .Where(p => ids.Contains(p.DeviceId))
+                .ToListAsync();
+
+            var result = new Dictionary<string, Dictionary<string, bool>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in rows)
+            {
+                if (!result.TryGetValue(r.DeviceId, out var map))
+                {
+                    map = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                    result[r.DeviceId] = map;
+                }
+                map[r.PermissionKey] = r.IsEnabled;
+            }
+            return result;
+        }
+
+        private DeviceLocationDto MapDeviceDto(DeviceLocation d, Dictionary<string, bool>? permissions = null)
         {
             return new DeviceLocationDto
             {
@@ -62,6 +92,10 @@ namespace EnterpriseAuth.Api.Controllers
                 EbsCounterNo = string.IsNullOrWhiteSpace(d.EbsCounterNo) ? "1" : d.EbsCounterNo,
                 IsLocked = d.IsLocked,
                 IsLicensed = d.IsLicensed,
+                IsFiscalisationEnabled = d.IsFiscalisationEnabled,
+                Permissions = permissions != null
+                    ? new Dictionary<string, bool>(permissions, StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase),
                 LicenseStatus = d.LicenseStatus,
                 LicenseUpdatedAt = d.LicenseUpdatedAt,
                 LicenseUpdatedBy = d.LicenseUpdatedBy,
@@ -156,7 +190,10 @@ namespace EnterpriseAuth.Api.Controllers
                 .OrderByDescending(d => d.UpdatedAt)
                 .ToListAsync();
 
-            var devices = deviceEntities.Select(MapDeviceDto).ToList();
+            var permMap = await LoadPermissionsMapAsync(deviceEntities.Select(d => d.DeviceId));
+            var devices = deviceEntities
+                .Select(d => MapDeviceDto(d, permMap.TryGetValue(d.DeviceId, out var p) ? p : null))
+                .ToList();
 
             return Ok(devices);
         }
@@ -238,7 +275,8 @@ namespace EnterpriseAuth.Api.Controllers
                 return Forbid();
             }
 
-            return Ok(MapDeviceDto(device));
+            var myPermMap = await LoadPermissionsMapAsync(new[] { device.DeviceId });
+            return Ok(MapDeviceDto(device, myPermMap.TryGetValue(device.DeviceId, out var mp) ? mp : null));
         }
 
         /// <summary>
@@ -481,7 +519,8 @@ namespace EnterpriseAuth.Api.Controllers
                 await _context.SaveChangesAsync();
             }
 
-            return Ok(MapDeviceDto(device));
+            var hbPermMap = await LoadPermissionsMapAsync(new[] { device.DeviceId });
+            return Ok(MapDeviceDto(device, hbPermMap.TryGetValue(device.DeviceId, out var hbp) ? hbp : null));
         }
 
         /// <summary>
@@ -802,6 +841,136 @@ namespace EnterpriseAuth.Api.Controllers
             await _context.SaveChangesAsync();
 
             return NoContent();
+        }
+
+        /// <summary>
+        /// Option A: Admin-only per-device Fiscalisation ON/OFF switch.
+        /// ON (true) = post JSON to HEP server & await QR/IRN.
+        /// OFF (false) = bypass HEP JSON posting completely (testing/staging).
+        /// </summary>
+        [HttpPatch("{deviceId}/fiscalisation")]
+        public async Task<ActionResult<DeviceLocationDto>> ToggleFiscalisation(
+            string deviceId,
+            [FromBody] DeviceFiscalisationToggleDto dto)
+        {
+            var usernameClaim = User.Claims.FirstOrDefault(c => c.Type == "username")?.Value
+                               ?? User.Identity?.Name
+                               ?? "SYSTEM";
+
+            if (!IsAdminUser(usernameClaim))
+            {
+                return Forbid();
+            }
+
+            var device = await _context.DeviceLocations.FirstOrDefaultAsync(d =>
+                (d.DeviceId == deviceId || d.DeviceName == deviceId) && d.IsActive);
+            if (device == null) return NotFound(new { message = "Device not found." });
+
+            var before = device.IsFiscalisationEnabled;
+            device.IsFiscalisationEnabled = dto.IsFiscalisationEnabled;
+            device.UpdatedAt = DateTime.UtcNow;
+            device.UpdatedBy = usernameClaim;
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+                EntityName = "DeviceLocation",
+                EntityIdString = device.DeviceId,
+                ActionType = "TOGGLE_DEVICE_FISCALISATION",
+                Site = device.SiteCode,
+                Payload = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    deviceId = device.DeviceId,
+                    deviceName = device.DeviceName,
+                    before,
+                    after = dto.IsFiscalisationEnabled,
+                    reason = dto.Reason ?? string.Empty
+                }),
+                PerformedBy = usernameClaim,
+                PerformedAt = DateTime.UtcNow,
+                DeviceId = device.DeviceId
+            });
+
+            await _context.SaveChangesAsync();
+
+            var permMap = await LoadPermissionsMapAsync(new[] { device.DeviceId });
+            return Ok(MapDeviceDto(device, permMap.TryGetValue(device.DeviceId, out var p) ? p : null));
+        }
+
+        /// <summary>
+        /// Option B: Admin-only extensible per-device permission flag upsert (stored in DevicePermissions).
+        /// </summary>
+        [HttpPut("{deviceId}/permissions")]
+        public async Task<ActionResult<DeviceLocationDto>> UpsertDevicePermission(
+            string deviceId,
+            [FromBody] DevicePermissionUpdateDto dto)
+        {
+            var usernameClaim = User.Claims.FirstOrDefault(c => c.Type == "username")?.Value
+                               ?? User.Identity?.Name
+                               ?? "SYSTEM";
+
+            if (!IsAdminUser(usernameClaim))
+            {
+                return Forbid();
+            }
+
+            var cleanKey = (dto?.PermissionKey ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(cleanKey) || !AllowedDevicePermissionKeys.Contains(cleanKey))
+            {
+                return BadRequest(new
+                {
+                    message = $"Invalid permission key '{cleanKey}'. Allowed keys: {string.Join(", ", AllowedDevicePermissionKeys)}"
+                });
+            }
+
+            var device = await _context.DeviceLocations.FirstOrDefaultAsync(d =>
+                (d.DeviceId == deviceId || d.DeviceName == deviceId) && d.IsActive);
+            if (device == null) return NotFound(new { message = "Device not found." });
+
+            var existing = await _context.DevicePermissions.FirstOrDefaultAsync(p =>
+                p.DeviceId == device.DeviceId && p.PermissionKey == cleanKey);
+
+            bool? before = existing?.IsEnabled;
+            if (existing == null)
+            {
+                _context.DevicePermissions.Add(new DevicePermission
+                {
+                    DeviceId = device.DeviceId,
+                    PermissionKey = cleanKey,
+                    IsEnabled = dto!.IsEnabled,
+                    UpdatedAtUtc = DateTime.UtcNow,
+                    UpdatedBy = usernameClaim
+                });
+            }
+            else
+            {
+                existing.IsEnabled = dto!.IsEnabled;
+                existing.UpdatedAtUtc = DateTime.UtcNow;
+                existing.UpdatedBy = usernameClaim;
+            }
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+                EntityName = "DevicePermission",
+                EntityIdString = $"{device.DeviceId}:{cleanKey}",
+                ActionType = "UPDATE_DEVICE_PERMISSION",
+                Site = device.SiteCode,
+                Payload = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    deviceId = device.DeviceId,
+                    deviceName = device.DeviceName,
+                    permissionKey = cleanKey,
+                    before,
+                    after = dto!.IsEnabled
+                }),
+                PerformedBy = usernameClaim,
+                PerformedAt = DateTime.UtcNow,
+                DeviceId = device.DeviceId
+            });
+
+            await _context.SaveChangesAsync();
+
+            var permMap = await LoadPermissionsMapAsync(new[] { device.DeviceId });
+            return Ok(MapDeviceDto(device, permMap.TryGetValue(device.DeviceId, out var p) ? p : null));
         }
     }
 }

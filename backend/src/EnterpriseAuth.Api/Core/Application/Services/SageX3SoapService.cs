@@ -3516,8 +3516,8 @@ namespace EnterpriseAuth.Api.Core.Application.Services
             decimal totalCredits = 0m;
             var fileBuilder = new StringBuilder();
 
-            // G Header (8 comma-separated columns): G,TYP,NUM,FCY,JOU,ACCDAT,DESVCR,CUR
-            fileBuilder.Append($"G,{typ},,{fcy},{jou},{accDat},{desVcr},{cur}|");
+            // G Header (8 semicolon-separated columns): G;TYP;NUM;FCY;JOU;ACCDAT;DESVCR;CUR
+            fileBuilder.Append($"G;{typ};;{fcy};{jou};{accDat};{desVcr};{cur}|");
 
             int lineNum = 1;
             string catShort = isRefund ? "REF" : (string.Equals(batchRequest.TransactionType, "OPEN_INVOICE_COLLECTION", StringComparison.OrdinalIgnoreCase) ? "COLL" : "INV");
@@ -3529,7 +3529,7 @@ namespace EnterpriseAuth.Api.Core.Application.Services
                 {
                     string offsetDesc = SanitizeZgasText($"EOD {grp.NormalizedMethod} {catShort} {grp.Count} TXNS", 30);
                     string amtStr = grp.TotalAmount.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
-                    fileBuilder.Append($"D,{lineNum},{ledTyp},{fcy},,{grp.MethodGlAccount},,{offsetDesc},1,{amtStr}|");
+                    fileBuilder.Append($"D;{lineNum};{ledTyp};{fcy};;{grp.MethodGlAccount};;{offsetDesc};1;{amtStr}|");
                     totalDebits += grp.TotalAmount;
                     lineNum++;
                 }
@@ -3541,7 +3541,7 @@ namespace EnterpriseAuth.Api.Core.Application.Services
                     string lineDesc = SanitizeZgasText($"{prefix} {item.DocRef}", 30);
                     if (string.IsNullOrWhiteSpace(lineDesc)) lineDesc = SanitizeZgasText($"{catShort} {item.CustomerCode}", 30);
                     string amtStr = item.RoundedAmount.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
-                    fileBuilder.Append($"D,{lineNum},{ledTyp},{fcy},{sac},{arAcc},{item.CustomerCode},{lineDesc},-1,{amtStr}|");
+                    fileBuilder.Append($"D;{lineNum};{ledTyp};{fcy};{sac};{arAcc};{item.CustomerCode};{lineDesc};-1;{amtStr}|");
                     totalCredits += item.RoundedAmount;
                     lineNum++;
                 }
@@ -3555,7 +3555,7 @@ namespace EnterpriseAuth.Api.Core.Application.Services
                     string lineDesc = SanitizeZgasText($"{prefix} {item.DocRef}", 30);
                     if (string.IsNullOrWhiteSpace(lineDesc)) lineDesc = SanitizeZgasText($"REF {item.CustomerCode}", 30);
                     string amtStr = item.RoundedAmount.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
-                    fileBuilder.Append($"D,{lineNum},{ledTyp},{fcy},{sac},{arAcc},{item.CustomerCode},{lineDesc},1,{amtStr}|");
+                    fileBuilder.Append($"D;{lineNum};{ledTyp};{fcy};{sac};{arAcc};{item.CustomerCode};{lineDesc};1;{amtStr}|");
                     totalDebits += item.RoundedAmount;
                     lineNum++;
                 }
@@ -3565,7 +3565,7 @@ namespace EnterpriseAuth.Api.Core.Application.Services
                 {
                     string offsetDesc = SanitizeZgasText($"EOD {grp.NormalizedMethod} REF {grp.Count} TXNS", 30);
                     string amtStr = grp.TotalAmount.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
-                    fileBuilder.Append($"D,{lineNum},{ledTyp},{fcy},,{grp.MethodGlAccount},,{offsetDesc},-1,{amtStr}|");
+                    fileBuilder.Append($"D;{lineNum};{ledTyp};{fcy};;{grp.MethodGlAccount};;{offsetDesc};-1;{amtStr}|");
                     totalCredits += grp.TotalAmount;
                     lineNum++;
                 }
@@ -3588,7 +3588,7 @@ namespace EnterpriseAuth.Api.Core.Application.Services
             {
                 string inputXmlJson = "{\"GRP1\":{" +
                                       "\"I_MODIMP\":\"ZGAS\"," +
-                                      "\"I_AOWSTA\":\"NO\"," +
+                                      "\"I_AOWSTA\":\"YES\"," +
                                       "\"I_EXEC\":\"REALTIME\"," +
                                       "\"I_RECORDSEP\":\"|\"," +
                                       "\"I_FILE\":\"" + iFile.Replace("\"", "\\\"") + "\"" +

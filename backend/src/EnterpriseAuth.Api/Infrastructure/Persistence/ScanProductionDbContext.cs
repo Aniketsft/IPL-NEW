@@ -29,6 +29,7 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
         public DbSet<X3SoapAudit> X3SoapAudits { get; set; }
         public DbSet<EodProcessAudit> EodProcessAudits { get; set; }
         public DbSet<DeviceLocation> DeviceLocations { get; set; }
+        public DbSet<DevicePermission> DevicePermissions { get; set; }
         public DbSet<HepFiscalInvoice> HepFiscalInvoices { get; set; }
         public DbSet<HepFiscalFailureLog> HepFiscalFailureLogs { get; set; }
 
@@ -225,6 +226,19 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
             modelBuilder.Entity<StagingCreditNoteRefund>(entity =>
             {
                 entity.HasKey(e => e.RefundId);
+            });
+
+            // DevicePermissions (Extensible per-device admin flags)
+            modelBuilder.Entity<DevicePermission>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => new { e.DeviceId, e.PermissionKey })
+                    .IsUnique()
+                    .HasDatabaseName("UQ_DevicePermissions_Device_Key");
+                entity.HasOne(e => e.Device)
+                    .WithMany()
+                    .HasForeignKey(e => e.DeviceId)
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
             // HepFiscalInvoices (Success-only fiscalisation table)

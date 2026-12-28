@@ -35,6 +35,8 @@ namespace EnterpriseAuth.Api.Core.Application.DTOs
         public decimal LineAmountIncTax { get; set; }
         public decimal DiscountValue1 { get; set; }
         public decimal DiscountValue2 { get; set; }
+        public string LotNumber { get; set; } = string.Empty;
+        public string Warehouse { get; set; } = string.Empty;
     }
 
     public class X3HistoryRawRowDto
@@ -61,5 +63,7 @@ namespace EnterpriseAuth.Api.Core.Application.DTOs
         public decimal LineAmountIncTax { get; set; }
         public decimal DiscountValue1 { get; set; }
         public decimal DiscountValue2 { get; set; }
+        public string LotNumber { get; set; } = string.Empty;
+        public string Warehouse { get; set; } = string.Empty;
     }
 }

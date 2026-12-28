@@ -1044,6 +1044,51 @@ class _OpenInvoicesScreenState extends State<OpenInvoicesScreen> {
     );
   }
 
+  List<Map<String, dynamic>> _groupHistoryByReceipt(List<Map<String, dynamic>> rows) {
+    final Map<String, List<Map<String, dynamic>>> grouped = {};
+    final List<String> order = [];
+    for (final row in rows) {
+      final rawRef = (row['receiptRef'] ?? '').toString().trim();
+      final key = rawRef.isNotEmpty ? rawRef : (row['paymentId'] ?? '').toString();
+      if (!grouped.containsKey(key)) {
+        grouped[key] = [];
+        order.add(key);
+      }
+      grouped[key]!.add(row);
+    }
+    return order.map((key) {
+      final lines = grouped[key]!;
+      final first = lines.first;
+      final totalAmount = lines.fold<double>(
+        0.0,
+        (sum, r) => sum + ((r['amount'] as num?)?.toDouble() ?? 0.0),
+      );
+      final methods = lines
+          .map((r) => (r['paymentMethod'] ?? 'CASH').toString().toUpperCase())
+          .toSet()
+          .toList();
+      final allSynced = lines.every((r) => (r['isSynced'] ?? 0) == 1);
+      final allPosted = lines.every((r) => (r['isPostedToX3'] ?? 0) == 1);
+      final docs = lines.map((r) => (r['documentNo'] ?? '').toString()).toSet().toList();
+      return {
+        'receiptRef': key,
+        'hasSharedReceiptRef': (first['receiptRef'] ?? '').toString().trim().isNotEmpty,
+        'customerNo': first['customerNo']?.toString() ?? '',
+        'createdAt': first['createdAt']?.toString() ?? '',
+        'userName': first['userName']?.toString() ?? '',
+        'siteCode': first['siteCode']?.toString() ?? '',
+        'company': first['company']?.toString() ?? 'INNODIS LTD',
+        'totalAmount': double.parse(totalAmount.toStringAsFixed(2)),
+        'methods': methods,
+        'docCount': docs.length,
+        'isSynced': allSynced ? 1 : 0,
+        'isPostedToX3': allPosted ? 1 : 0,
+        'x3JournalDocId': first['x3JournalDocId']?.toString() ?? '',
+        'lines': lines,
+      };
+    }).toList();
+  }
+
   Widget _buildHistoryList() {
     if (_isLoadingHistory) {
       return const Center(child: CircularProgressIndicator());
@@ -1065,36 +1110,63 @@ class _OpenInvoicesScreenState extends State<OpenInvoicesScreen> {
       );
     }
 
+    final groupedReceipts = _groupHistoryByReceipt(_paymentHistory);
+
     return RefreshIndicator(
       onRefresh: _loadHistoryData,
       child: ListView.builder(
         padding: const EdgeInsets.symmetric(vertical: 8),
-        itemCount: _paymentHistory.length,
+        itemCount: groupedReceipts.length,
         itemBuilder: (context, index) {
-          final item = _paymentHistory[index];
-          return _buildHistoryItem(item);
+          final group = groupedReceipts[index];
+          return _buildHistoryItem(group);
         },
       ),
     );
   }
 
-  Widget _buildHistoryItem(Map<String, dynamic> item) {
+  (String label, Color color, IconData icon) _receiptStatusStyle(bool isSynced, bool isPostedToX3) {
+    if (isPostedToX3) {
+      return ('Posted to Sage X3', Colors.green, Icons.cloud_done_rounded);
+    }
+    if (isSynced) {
+      return ('Staged • Awaiting EOD ZGAS', Colors.blue, Icons.schedule_send_rounded);
+    }
+    return ('Offline • Pending Sync', Colors.orange, Icons.cloud_upload_outlined);
+  }
+
+  Widget _buildHistoryItem(Map<String, dynamic> group) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final amount = (item['amount'] as num?)?.toDouble() ?? 0.0;
-    final docNo = item['documentNo']?.toString() ?? '';
-    final custNo = item['customerNo']?.toString() ?? '';
-    final method = (item['paymentMethod'] ?? 'CASH').toString().toUpperCase();
-    final createdAt = item['createdAt']?.toString() ?? '';
-    final userName = item['userName']?.toString() ?? '';
-    final isSynced = (item['isSynced'] ?? 0) == 1;
-    final chequeNo = item['chequeNumber']?.toString() ?? '';
+    final receiptRef = group['receiptRef']?.toString() ?? '';
+    final totalAmount = (group['totalAmount'] as num?)?.toDouble() ?? 0.0;
+    final custNo = group['customerNo']?.toString() ?? '';
+    final methods = (group['methods'] as List?)?.cast<String>() ?? const ['CASH'];
+    final createdAt = group['createdAt']?.toString() ?? '';
+    final userName = group['userName']?.toString() ?? '';
+    final isSynced = (group['isSynced'] ?? 0) == 1;
+    final isPostedToX3 = (group['isPostedToX3'] ?? 0) == 1;
+    final lines = (group['lines'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
+    final docCount = (group['docCount'] as int?) ?? lines.length;
+    final (statusLabel, statusColor, statusIcon) = _receiptStatusStyle(isSynced, isPostedToX3);
 
     String formattedDate = createdAt;
     try {
       final dt = DateTime.parse(createdAt);
       formattedDate = DateFormat('dd MMM yyyy, HH:mm').format(dt);
     } catch (_) {}
+
+    // Aggregate per-invoice amounts for inline preview
+    final Map<String, double> perInvoice = {};
+    for (final l in lines) {
+      final docNo = (l['documentNo'] ?? '').toString();
+      final amt = (l['amount'] as num?)?.toDouble() ?? 0.0;
+      if (docNo.isNotEmpty) {
+        perInvoice[docNo] = (perInvoice[docNo] ?? 0.0) + amt;
+      }
+    }
+    final previewEntries = perInvoice.entries.take(3).toList();
+    final extraCount = perInvoice.length - previewEntries.length;
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -1103,7 +1175,7 @@ class _OpenInvoicesScreenState extends State<OpenInvoicesScreen> {
         side: BorderSide(color: isDark ? Colors.white10 : Colors.black12),
       ),
       child: InkWell(
-        onTap: () => _showReceiptDetailsModal(item),
+        onTap: () => _showReceiptDetailsModal(group),
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.all(14),
@@ -1114,36 +1186,38 @@ class _OpenInvoicesScreenState extends State<OpenInvoicesScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
-                    child: Row(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: Colors.green.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            method,
-                            style: const TextStyle(
-                              color: Colors.green,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 11,
+                        ...methods.map(
+                          (m) => Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.green.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              m,
+                              style: const TextStyle(
+                                color: Colors.green,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 10,
+                              ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            docNo,
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                        Text(
+                          receiptRef.length > 18 ? receiptRef.substring(0, 18) : receiptRef,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ),
                   ),
                   Text(
-                    CurrencyFormatter.format(amount),
+                    CurrencyFormatter.format(totalAmount),
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 15,
@@ -1156,30 +1230,56 @@ class _OpenInvoicesScreenState extends State<OpenInvoicesScreen> {
               const SizedBox(height: 6),
               Row(
                 children: [
-                  Text('Customer: $custNo', style: TextStyle(fontSize: 12, color: theme.textTheme.bodySmall?.color)),
+                  Text('Customer: $custNo • $docCount doc(s)', style: TextStyle(fontSize: 12, color: theme.textTheme.bodySmall?.color)),
                   const Spacer(),
                   Text(formattedDate, style: TextStyle(fontSize: 11, color: theme.textTheme.bodySmall?.color)),
                 ],
               ),
-              if (chequeNo.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text('Cheque: $chequeNo', style: TextStyle(fontSize: 11, color: theme.textTheme.bodySmall?.color)),
+              if (previewEntries.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ...previewEntries.map((e) => Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 1),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(e.key, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500)),
+                                Text(CurrencyFormatter.format(e.value), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                              ],
+                            ),
+                          )),
+                      if (extraCount > 0)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            '+$extraCount more invoice(s) — tap for full details',
+                            style: TextStyle(fontSize: 10, color: theme.primaryColor, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ],
               const Divider(height: 16),
               Row(
                 children: [
-                  Icon(
-                    isSynced ? Icons.cloud_done_rounded : Icons.cloud_upload_outlined,
-                    size: 14,
-                    color: isSynced ? Colors.green : Colors.orange,
-                  ),
+                  Icon(statusIcon, size: 14, color: statusColor),
                   const SizedBox(width: 4),
                   Text(
-                    isSynced ? 'Synced to Sage X3' : 'Offline • Pending Sync',
+                    statusLabel,
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: isSynced ? Colors.green : Colors.orange,
+                      color: statusColor,
                     ),
                   ),
                   const Spacer(),
@@ -1194,26 +1294,36 @@ class _OpenInvoicesScreenState extends State<OpenInvoicesScreen> {
     );
   }
 
-  void _showReceiptDetailsModal(Map<String, dynamic> item) {
+  void _showReceiptDetailsModal(Map<String, dynamic> group) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final amount = (item['amount'] as num?)?.toDouble() ?? 0.0;
-    final docNo = item['documentNo']?.toString() ?? '';
-    final custNo = item['customerNo']?.toString() ?? '';
-    final method = (item['paymentMethod'] ?? 'CASH').toString().toUpperCase();
-    final createdAt = item['createdAt']?.toString() ?? '';
-    final userName = item['userName']?.toString() ?? '';
-    final isSynced = (item['isSynced'] ?? 0) == 1;
-    final chequeNo = item['chequeNumber']?.toString() ?? '';
-    final bankName = item['bankName']?.toString() ?? '';
-    final qrRef = item['qrTransactionRef']?.toString() ?? '';
-    final paymentId = item['paymentId']?.toString() ?? '';
+    final receiptRef = group['receiptRef']?.toString() ?? '';
+    final totalAmount = (group['totalAmount'] as num?)?.toDouble() ?? 0.0;
+    final custNo = group['customerNo']?.toString() ?? '';
+    final createdAt = group['createdAt']?.toString() ?? '';
+    final userName = group['userName']?.toString() ?? '';
+    final isSynced = (group['isSynced'] ?? 0) == 1;
+    final isPostedToX3 = (group['isPostedToX3'] ?? 0) == 1;
+    final x3JournalDocId = group['x3JournalDocId']?.toString() ?? '';
+    final lines = (group['lines'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
+    final (statusLabel, _, _) = _receiptStatusStyle(isSynced, isPostedToX3);
 
     String formattedDate = createdAt;
     try {
       final dt = DateTime.parse(createdAt);
       formattedDate = DateFormat('dd MMM yyyy, HH:mm').format(dt);
     } catch (_) {}
+
+    // Aggregate allocations per invoice and tenders per method
+    final Map<String, double> perInvoice = {};
+    final Map<String, double> perMethod = {};
+    for (final l in lines) {
+      final docNo = (l['documentNo'] ?? '').toString();
+      final method = (l['paymentMethod'] ?? 'CASH').toString().toUpperCase();
+      final amt = (l['amount'] as num?)?.toDouble() ?? 0.0;
+      if (docNo.isNotEmpty) perInvoice[docNo] = (perInvoice[docNo] ?? 0.0) + amt;
+      perMethod[method] = (perMethod[method] ?? 0.0) + amt;
+    }
 
     showModalBottomSheet(
       context: context,
@@ -1255,25 +1365,36 @@ class _OpenInvoicesScreenState extends State<OpenInvoicesScreen> {
                   ],
                 ),
                 const Divider(height: 16),
-                _buildReceiptRow('Receipt ID', paymentId.length > 16 ? paymentId.substring(0, 16) : paymentId),
-                _buildReceiptRow('Document No', docNo),
+                _buildReceiptRow('Receipt Ref', receiptRef.length > 22 ? receiptRef.substring(0, 22) : receiptRef),
                 _buildReceiptRow('Customer', custNo),
                 _buildReceiptRow('Date & Time', formattedDate),
-                _buildReceiptRow('Payment Method', method),
-                if (chequeNo.isNotEmpty) _buildReceiptRow('Cheque Number', chequeNo),
-                if (bankName.isNotEmpty) _buildReceiptRow('Bank', bankName),
-                if (qrRef.isNotEmpty) _buildReceiptRow('QR / Payment Ref', qrRef),
                 if (userName.isNotEmpty) _buildReceiptRow('Collected By', userName),
-                _buildReceiptRow('Sync Status', isSynced ? 'Synced to Sage X3' : 'Pending Sync'),
+                _buildReceiptRow('Status', statusLabel),
+                if (x3JournalDocId.isNotEmpty) _buildReceiptRow('X3 Journal Doc', x3JournalDocId),
+                const SizedBox(height: 10),
+                const Text('Allocated Invoices', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
+                const SizedBox(height: 4),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 160),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: perInvoice.entries.map((e) => _buildReceiptRow(e.key, CurrencyFormatter.format(e.value))).toList(),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text('Payment Tenders', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
+                const SizedBox(height: 4),
+                ...perMethod.entries.map((e) => _buildReceiptRow(e.key, CurrencyFormatter.format(e.value))),
                 const Divider(height: 20),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Expanded(
-                      child: Text('Total Amount Paid', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                      child: Text('Total Receipt Amount', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
                     ),
                     Text(
-                      CurrencyFormatter.format(amount),
+                      CurrencyFormatter.format(totalAmount),
                       style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.green.shade700),
                       textAlign: TextAlign.right,
                     ),
@@ -1286,10 +1407,10 @@ class _OpenInvoicesScreenState extends State<OpenInvoicesScreen> {
                   child: ElevatedButton.icon(
                     onPressed: () {
                       Navigator.pop(ctx);
-                      _printReceipt(item);
+                      _printReceipt(group);
                     },
                     icon: const Icon(Icons.print_rounded),
-                    label: const Text('Reprint / Share Receipt Slip'),
+                    label: const Text('Reprint / Share Full Receipt Slip'),
                     style: ElevatedButton.styleFrom(
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
@@ -1316,9 +1437,17 @@ class _OpenInvoicesScreenState extends State<OpenInvoicesScreen> {
     );
   }
 
-  Future<void> _printReceipt(Map<String, dynamic> item) async {
-    final docNo = item['documentNo']?.toString() ?? 'Receipt';
+  Future<void> _printReceipt(Map<String, dynamic> group) async {
+    final receiptRef = group['receiptRef']?.toString() ?? 'Receipt';
+    final hasShared = group['hasSharedReceiptRef'] == true;
+    List<Map<String, dynamic>> lines =
+        (group['lines'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
     try {
+      if (hasShared) {
+        final dbLines = await LocalDatabaseHelper.instance.getOpenInvoicePaymentsByReceiptRef(receiptRef);
+        if (dbLines.isNotEmpty) lines = dbLines;
+      }
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -1327,18 +1456,65 @@ class _OpenInvoicesScreenState extends State<OpenInvoicesScreen> {
           ),
         );
       }
-      final pdfBytes = await CashCollectionPdfService().generateSingleReceiptPdf(
+
+      if (lines.isEmpty) {
+        throw Exception('No payment lines found for receipt $receiptRef.');
+      }
+
+      final first = lines.first;
+      final Map<String, double> perInvoice = {};
+      final List<Map<String, dynamic>> tenders = [];
+      double total = 0.0;
+      for (final l in lines) {
+        final docNo = (l['documentNo'] ?? '').toString();
+        final amt = (l['amount'] as num?)?.toDouble() ?? 0.0;
+        total += amt;
+        if (docNo.isNotEmpty) perInvoice[docNo] = (perInvoice[docNo] ?? 0.0) + amt;
+        tenders.add({
+          'method': (l['paymentMethod'] ?? 'CASH').toString().toUpperCase(),
+          'amount': amt,
+          'chequeNumber': (l['chequeNumber'] ?? '').toString(),
+          'bankName': (l['bankName'] ?? '').toString(),
+          'chequeDate': (l['chequeDate'] ?? '').toString(),
+          'reference': (l['qrTransactionRef'] ?? '').toString(),
+        });
+      }
+
+      DateTime parsedDate;
+      try {
+        parsedDate = DateTime.parse((first['createdAt'] ?? '').toString());
+      } catch (_) {
+        parsedDate = DateTime.now();
+      }
+
+      final pdfBytes = await CashCollectionPdfService().generateCollectionReceiptPdf(
         pageFormat: PdfPageFormat.roll80,
-        item: item,
+        receiptRef: receiptRef,
+        customerCode: (first['customerNo'] ?? '').toString(),
+        customerName: (first['customerName'] ?? '').toString(),
+        dateTime: parsedDate,
+        salesRep: (first['userName'] ?? '').toString(),
+        siteCode: (first['siteCode'] ?? '').toString(),
+        company: (first['company'] ?? 'INNODIS LTD').toString(),
+        settledDocuments: perInvoice.entries
+            .map((e) => {
+                  'documentNo': e.key,
+                  'docType': 'INV',
+                  'settledAmount': e.value,
+                })
+            .toList(),
+        paymentTenders: tenders,
+        totalCollected: total,
+        isZeroOffset: tenders.every((t) => t['method'] == 'CN_OFFSET'),
       );
       await PrinterService.instance.printPdfViaBluetooth(
         pdfBytes: pdfBytes,
-        documentName: 'Receipt_${docNo}.pdf',
+        documentName: 'Receipt_${receiptRef}.pdf',
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Receipt $docNo printed successfully'),
+            content: Text('Receipt $receiptRef printed successfully'),
             backgroundColor: Colors.green,
           ),
         );

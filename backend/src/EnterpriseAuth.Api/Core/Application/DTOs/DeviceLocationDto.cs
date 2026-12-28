@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace EnterpriseAuth.Api.Core.Application.DTOs
 {
@@ -16,6 +17,8 @@ namespace EnterpriseAuth.Api.Core.Application.DTOs
         public string? EbsCounterNo { get; set; }
         public bool IsLocked { get; set; } = true;
         public bool IsLicensed { get; set; } = true;
+        public bool IsFiscalisationEnabled { get; set; } = true;
+        public Dictionary<string, bool> Permissions { get; set; } = new();
         public string LicenseStatus { get; set; } = "VALID";
         public DateTime? LicenseUpdatedAt { get; set; }
         public string? LicenseUpdatedBy { get; set; }
@@ -71,6 +74,18 @@ namespace EnterpriseAuth.Api.Core.Application.DTOs
     public class DeviceLicenseToggleDto
     {
         public bool IsLicensed { get; set; }
+    }
+
+    public class DeviceFiscalisationToggleDto
+    {
+        public bool IsFiscalisationEnabled { get; set; }
+        public string? Reason { get; set; }
+    }
+
+    public class DevicePermissionUpdateDto
+    {
+        public string PermissionKey { get; set; } = string.Empty;
+        public bool IsEnabled { get; set; }
     }
 
     public class LorryLookupDto

@@ -10,6 +10,7 @@ import '../../../../../core/network_service.dart';
 import '../../../../../core/widgets/filter_input_widgets.dart';
 import '../../../../../core/widgets/standard_filter.dart';
 import '../../../domain/models/stock_status.dart';
+import '../../widgets/stock_status_badges.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../bloc/sales_invoice_cart_cubit.dart';
 import '../../bloc/sales_invoice_bloc.dart';
@@ -55,6 +56,7 @@ class _SalesInvoiceProductSelectionScreenState
   bool _isLoading = false;
   final ScrollController _scrollController = ScrollController();
   int _fetchGeneration = 0;
+  int _expiredCount = 0;
   
   bool _isProcessingScan = false;
 
@@ -102,11 +104,17 @@ class _SalesInvoiceProductSelectionScreenState
         return;
       }
 
-      final parsedStatus = StockStatus.fromCode(product.stockStatus);
-      if (!isReturnMode && !parsedStatus.isSellable) {
+      final eval = StockStatus.evaluateLot(
+        stockStatus: product.stockStatus,
+        expiryDate: product.expiryDate,
+      );
+      final parsedStatus = eval.status;
+      if (!isReturnMode && !eval.isSellable) {
         _showErrorDialog(
-          'Non-Sellable Stock (${parsedStatus.code})',
-          '${product.sku} in lorry ${scope.lorryCode} only has ${parsedStatus.shortLabel}. Only Status A stock can be sold.',
+          eval.isExpired ? 'Expired Stock (${eval.statusBadgeLabel})' : 'Non-Sellable Stock (${parsedStatus.code})',
+          eval.isExpired
+              ? '${product.sku} in lorry ${scope.lorryCode} expired on ${eval.normalizedExpiry ?? 'unknown date'}. Expired items cannot be sold.'
+              : '${product.sku} in lorry ${scope.lorryCode} only has ${parsedStatus.shortLabel}. Only Status A (non-expired) stock can be sold.',
         );
         return;
       }
@@ -304,6 +312,7 @@ class _SalesInvoiceProductSelectionScreenState
             ),
           )
           .toList(growable: false);
+      _expiredCount = _indexedProducts.where((e) => e.product.isExpired).length;
       _applyInMemoryFilter(savePrefs: false, notifyLoadingDone: true);
     } catch (e) {
       if (!mounted || gen != _fetchGeneration) return;
@@ -321,7 +330,9 @@ class _SalesInvoiceProductSelectionScreenState
 
     final List<SalesInvoiceProductModel> filtered = [];
     for (final entry in _indexedProducts) {
-      if (statusFilter.isNotEmpty && statusFilter != 'ALL') {
+      if (statusFilter == 'EXPIRED') {
+        if (!entry.product.isExpired) continue;
+      } else if (statusFilter.isNotEmpty && statusFilter != 'ALL') {
         if (entry.statusCode != statusFilter) continue;
       }
       if (stockFilter == 'in stock' && entry.product.stockQty <= 0) continue;
@@ -532,9 +543,9 @@ class _SalesInvoiceProductSelectionScreenState
                   ),
                   const SizedBox(height: 14),
                   FilterSegmentedToggle(
-                    label: 'Item Status (Sell Status A Only)',
+                    label: 'Item Status (Sell Valid Status A Only)',
                     value: _statusFilter,
-                    options: const ['ALL', 'A', 'Q', 'R'],
+                    options: const ['ALL', 'A', 'Q', 'R', 'EXPIRED'],
                     onChanged: (value) {
                       setState(() => _statusFilter = value);
                       setModalState(() {});
@@ -583,7 +594,7 @@ class _SalesInvoiceProductSelectionScreenState
                   Expanded(
                     child: Text(
                       _lorryScope!.isAssigned
-                          ? 'Lorry: ${_lorryScope!.lorryCode}  •  Site: ${_lorryScope!.siteCode}  •  Synced stock (sell Status A only)'
+                          ? 'Lorry: ${_lorryScope!.lorryCode}  •  Site: ${_lorryScope!.siteCode}'
                           : 'No lorry assigned for site ${_lorryScope!.siteCode}. Assign a vehicle in Tablet Fleet & sync.',
                       style: TextStyle(
                         fontSize: 11.5,
@@ -594,6 +605,44 @@ class _SalesInvoiceProductSelectionScreenState
                       ),
                     ),
                   ),
+                  if (_lorryScope!.isAssigned && _expiredCount > 0)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () {
+                        setState(() {
+                          _statusFilter = _statusFilter == 'EXPIRED' ? 'ALL' : 'EXPIRED';
+                        });
+                        _applyInMemoryFilter();
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: _statusFilter == 'EXPIRED'
+                              ? Colors.redAccent
+                              : Colors.redAccent.withValues(alpha: isDark ? 0.18 : 0.12),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.event_busy_rounded,
+                              size: 12,
+                              color: _statusFilter == 'EXPIRED' ? Colors.white : Colors.redAccent,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '$_expiredCount expired',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: _statusFilter == 'EXPIRED' ? Colors.white : Colors.redAccent,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -789,9 +838,14 @@ class _SalesInvoiceProductSelectionScreenState
     required Map<String, ({double qty, CartItem? existing, int? index})> cartIndex,
     required bool isReturnMode,
   }) {
-    final parsedStatus = StockStatus.fromCode(product.stockStatus);
+    final eval = StockStatus.evaluateLot(
+      stockStatus: product.stockStatus,
+      expiryDate: product.expiryDate,
+    );
+    final parsedStatus = eval.status;
     final productStatusCode = parsedStatus.code;
-    final isSellable = parsedStatus.isSellable || isReturnMode;
+    final isExpired = eval.isExpired || product.isExpired;
+    final isSellable = (eval.isSellable && !product.isExpired) || isReturnMode;
 
     final cartEntry = cartIndex['${product.sku}|$productStatusCode'];
     final double cartQty = cartEntry?.qty ?? 0.0;
@@ -800,14 +854,23 @@ class _SalesInvoiceProductSelectionScreenState
 
     final actualStock = product.stockQty - cartQty;
     final isInStock = actualStock > 0;
-    final statusColor = parsedStatus.badgeColor(isDark: isDark);
+    final accentColor = StockStatusStrip.accentColorFor(
+      status: parsedStatus,
+      isExpired: isExpired,
+      isExpiringToday: eval.isExpiringToday,
+      isDark: isDark,
+    );
 
     return InkWell(
       onTap: () async {
         if (!isSellable) {
           _showErrorDialog(
-            'Non-Sellable Stock (${parsedStatus.code})',
-            '${product.sku} (${product.name}) in lorry ${_lorryScope?.lorryCode ?? product.warehouse} has ${parsedStatus.shortLabel}.\n\nOnly Status A stock can be sold.',
+            isExpired
+                ? 'Expired Stock (${eval.statusBadgeLabel})'
+                : 'Non-Sellable Stock (${parsedStatus.code})',
+            isExpired
+                ? '${product.sku} (${product.name}) in lorry ${_lorryScope?.lorryCode ?? product.warehouse} expired on ${eval.expiryLabel}.\n\nExpired items cannot be sold.'
+                : '${product.sku} (${product.name}) in lorry ${_lorryScope?.lorryCode ?? product.warehouse} has ${eval.statusBadgeLabel}.\n\nOnly non-expired Status A stock can be sold.',
           );
           return;
         }
@@ -828,150 +891,128 @@ class _SalesInvoiceProductSelectionScreenState
           Future.delayed(const Duration(milliseconds: 150), _focusSearchField);
         }
       },
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        decoration: BoxDecoration(
-          color: Theme.of(context).cardColor,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: isSellable
-                ? Colors.grey.withValues(alpha: 0.25)
-                : statusColor.withValues(alpha: 0.45),
+      borderRadius: BorderRadius.circular(10),
+      child: Opacity(
+        opacity: isSellable ? 1.0 : 0.78,
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: Theme.of(context).cardColor,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isSellable
+                  ? (isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.08))
+                  : accentColor.withValues(alpha: 0.35),
+            ),
           ),
-        ),
-        padding: const EdgeInsets.all(10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Container(width: 3.5, color: accentColor),
                 Expanded(
-                  child: Text(
-                    product.sku,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                product.sku,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.2,
+                                  color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            RichText(
+                              text: TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: '${actualStock % 1 == 0 ? actualStock.toInt().toString() : actualStock.toStringAsFixed(2)} ',
+                                    style: TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.bold,
+                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                      color: !isSellable
+                                          ? (isDark ? Colors.grey[400] : Colors.grey[600])
+                                          : (isDark ? Colors.white : Colors.black87),
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text: product.salesUnit.isNotEmpty
+                                        ? product.salesUnit
+                                        : 'units',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: isDark ? Colors.grey[500] : Colors.grey[600],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          product.name,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            color: isSellable
+                                ? (isDark ? Colors.white : Colors.black87)
+                                : (isDark ? Colors.grey[300] : Colors.grey[700]),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        StockStatusStrip(
+                          stockStatus: product.stockStatus,
+                          expiryDate: product.expiryDate,
+                          isExpiredOverride: product.isExpired,
+                          compact: true,
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: isInStock
+                                      ? (isSellable
+                                          ? Theme.of(context).primaryColor
+                                          : Colors.grey)
+                                      : Colors.redAccent,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                isInStock ? 'In stock' : 'Out',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: isInStock
+                                      ? (isDark ? Colors.grey[400] : Colors.grey[600])
+                                      : Colors.redAccent,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                RichText(
-                  text: TextSpan(
-                    children: [
-                      TextSpan(
-                        text: '${actualStock % 1 == 0 ? actualStock.toInt().toString() : actualStock.toStringAsFixed(2)} ',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white : Colors.black87,
-                        ),
-                      ),
-                      TextSpan(
-                        text: product.salesUnit.isNotEmpty
-                            ? product.salesUnit
-                            : 'units',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: isDark ? Colors.grey[400] : Colors.grey[600],
-                        ),
-                      ),
-                    ],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              product.name,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : Colors.black87,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isInStock
-                        ? Theme.of(context).primaryColor.withValues(alpha: 0.1)
-                        : Colors.red.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isInStock
-                            ? Icons.check_circle_outline
-                            : Icons.error_outline,
-                        size: 14,
-                        color: isInStock
-                            ? Theme.of(context).primaryColor
-                            : Colors.red[700],
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        isInStock ? 'In Stock' : 'Out of Stock',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: isInStock
-                              ? Theme.of(context).primaryColor
-                              : Colors.red[700],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: statusColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: statusColor.withValues(alpha: 0.45)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        parsedStatus.isSellable
-                            ? Icons.verified_outlined
-                            : Icons.block_outlined,
-                        size: 13,
-                        color: statusColor,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        parsedStatus.isSellable
-                            ? parsedStatus.shortLabel
-                            : '${parsedStatus.shortLabel} • Blocked',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: statusColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
       ),
     );

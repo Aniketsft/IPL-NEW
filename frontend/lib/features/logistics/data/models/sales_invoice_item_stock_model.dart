@@ -1,3 +1,5 @@
+import '../../domain/models/stock_status.dart';
+
 class SalesInvoiceItemStockModel {
   final String itemCode;
   final String itemName;
@@ -13,6 +15,7 @@ class SalesInvoiceItemStockModel {
   final String barcode;
   final String siteCode;
   final String stockStatus;
+  final String? expiryDate;
   final int isSynced;
 
   SalesInvoiceItemStockModel({
@@ -30,8 +33,14 @@ class SalesInvoiceItemStockModel {
     this.barcode = '',
     this.siteCode = '',
     this.stockStatus = 'A',
+    this.expiryDate,
     this.isSynced = 1,
   });
+
+  bool get isExpired => StockStatus.isDateExpired(expiryDate);
+  bool get isExpiringToday => StockStatus.isExpiringToday(expiryDate);
+  bool get isSellableNow =>
+      StockStatus.isRawSellable(stockStatus, expiryDate: expiryDate);
 
   SalesInvoiceItemStockModel copyWith({
     String? itemCode,
@@ -48,6 +57,7 @@ class SalesInvoiceItemStockModel {
     String? barcode,
     String? siteCode,
     String? stockStatus,
+    String? expiryDate,
     int? isSynced,
   }) {
     return SalesInvoiceItemStockModel(
@@ -65,6 +75,7 @@ class SalesInvoiceItemStockModel {
       barcode: barcode ?? this.barcode,
       siteCode: siteCode ?? this.siteCode,
       stockStatus: stockStatus ?? this.stockStatus,
+      expiryDate: expiryDate ?? this.expiryDate,
       isSynced: isSynced ?? this.isSynced,
     );
   }
@@ -86,6 +97,7 @@ class SalesInvoiceItemStockModel {
       barcode: (json['barcode'] ?? '').toString(),
       siteCode: (json['siteCode'] ?? '').toString().trim().toUpperCase(),
       stockStatus: rawStatus.isNotEmpty ? rawStatus : 'A',
+      expiryDate: StockStatus.normalizeExpiryDate(json['expiryDate']),
     );
   }
 
@@ -105,6 +117,7 @@ class SalesInvoiceItemStockModel {
       barcode: map['barcode'] as String? ?? '',
       siteCode: (map['siteCode'] as String?) ?? '',
       stockStatus: (map['stockStatus'] as String?)?.trim().toUpperCase() ?? 'A',
+      expiryDate: StockStatus.normalizeExpiryDate(map['expiryDate']),
       isSynced: map['isSynced'] as int? ?? 1,
     );
   }
@@ -126,6 +139,7 @@ class SalesInvoiceItemStockModel {
       'barcode': barcode,
       'siteCode': siteCode.trim().toUpperCase(),
       'stockStatus': normStatus.isNotEmpty ? normStatus : 'A',
+      'expiryDate': StockStatus.normalizeExpiryDate(expiryDate),
       'isSynced': isSynced,
       'createdAt': DateTime.now().toIso8601String(),
       'updatedAt': DateTime.now().toIso8601String(),

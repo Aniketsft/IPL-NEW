@@ -92,6 +92,17 @@ class DeviceHeartbeatService {
         final uuid = data['deviceId']?.toString() ?? '';
         final name = data['deviceName']?.toString() ?? deviceService.deviceName;
         final isLicensed = data['isLicensed'] == true;
+        final isFiscalisationEnabled = data['isFiscalisationEnabled'] == null
+            ? true
+            : (data['isFiscalisationEnabled'] == true || data['isFiscalisationEnabled'] == 1);
+        final Map<String, bool> devicePermissions = {};
+        if (data['permissions'] is Map) {
+          (data['permissions'] as Map).forEach((k, v) {
+            if (k != null) {
+              devicePermissions[k.toString().trim().toLowerCase()] = (v == true || v == 1);
+            }
+          });
+        }
         final licenseStatus = data['licenseStatus']?.toString() ?? 'VALID';
         final isLocked = data['isLocked'] == true;
         final hepProfile = data['hepProfileId']?.toString();
@@ -105,6 +116,8 @@ class DeviceHeartbeatService {
             warehouseCode: wrh,
             locationCode: loc,
             isLicensed: isLicensed,
+            isFiscalisationEnabled: isFiscalisationEnabled,
+            permissions: devicePermissions,
             licenseStatus: licenseStatus,
             isLocked: isLocked,
             hepProfileId: hepProfile,
@@ -112,6 +125,9 @@ class DeviceHeartbeatService {
           );
         }
         await db.insertOrUpdateDeviceLocation(data);
+        if (uuid.isNotEmpty) {
+          await db.saveDevicePermissions(uuid, devicePermissions);
+        }
 
         final newAssigned = loc.trim().toUpperCase();
         final newWrh = (wrh ?? '').trim().toUpperCase();

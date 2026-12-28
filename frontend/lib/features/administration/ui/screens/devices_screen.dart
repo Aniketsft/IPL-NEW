@@ -26,6 +26,8 @@ class DeviceItem {
   final String? ebsCounterNo;
   final bool isLocked;
   final bool isLicensed;
+  final bool isFiscalisationEnabled;
+  final Map<String, bool> permissions;
   final String licenseStatus;
   final DateTime? licenseUpdatedAt;
   final String? licenseUpdatedBy;
@@ -47,6 +49,8 @@ class DeviceItem {
     this.ebsCounterNo,
     this.isLocked = true,
     this.isLicensed = true,
+    this.isFiscalisationEnabled = true,
+    this.permissions = const {},
     this.licenseStatus = 'VALID',
     this.licenseUpdatedAt,
     this.licenseUpdatedBy,
@@ -70,6 +74,18 @@ class DeviceItem {
       ebsCounterNo: json['ebsCounterNo']?.toString(),
       isLocked: json['isLocked'] == null ? true : (json['isLocked'] is bool ? json['isLocked'] : json['isLocked'] == 1),
       isLicensed: json['isLicensed'] == null ? true : (json['isLicensed'] is bool ? json['isLicensed'] : json['isLicensed'] == 1),
+      isFiscalisationEnabled: json['isFiscalisationEnabled'] == null
+          ? true
+          : (json['isFiscalisationEnabled'] is bool
+              ? json['isFiscalisationEnabled']
+              : json['isFiscalisationEnabled'] == 1),
+      permissions: (json['permissions'] is Map)
+          ? {
+              for (final entry in (json['permissions'] as Map).entries)
+                entry.key.toString().trim().toLowerCase():
+                    (entry.value == true || entry.value == 1),
+            }
+          : const {},
       licenseStatus: json['licenseStatus']?.toString() ?? 'VALID',
       licenseUpdatedAt: json['licenseUpdatedAt'] != null ? DateTime.tryParse(json['licenseUpdatedAt'].toString()) : null,
       licenseUpdatedBy: json['licenseUpdatedBy']?.toString(),
@@ -94,6 +110,7 @@ class DeviceItem {
       'ebsCounterNo': ebsCounterNo ?? '1',
       'isLocked': isLocked ? 1 : 0,
       'isLicensed': isLicensed ? 1 : 0,
+      'isFiscalisationEnabled': isFiscalisationEnabled ? 1 : 0,
       'licenseStatus': licenseStatus,
       'licenseUpdatedAt': licenseUpdatedAt?.toIso8601String(),
       'licenseUpdatedBy': licenseUpdatedBy,
@@ -117,6 +134,8 @@ class DeviceItem {
     String? ebsCounterNo,
     bool? isLocked,
     bool? isLicensed,
+    bool? isFiscalisationEnabled,
+    Map<String, bool>? permissions,
     String? licenseStatus,
     DateTime? licenseUpdatedAt,
     String? licenseUpdatedBy,
@@ -138,6 +157,8 @@ class DeviceItem {
       ebsCounterNo: ebsCounterNo ?? this.ebsCounterNo,
       isLocked: isLocked ?? this.isLocked,
       isLicensed: isLicensed ?? this.isLicensed,
+      isFiscalisationEnabled: isFiscalisationEnabled ?? this.isFiscalisationEnabled,
+      permissions: permissions ?? this.permissions,
       licenseStatus: licenseStatus ?? this.licenseStatus,
       licenseUpdatedAt: licenseUpdatedAt ?? this.licenseUpdatedAt,
       licenseUpdatedBy: licenseUpdatedBy ?? this.licenseUpdatedBy,
@@ -2866,6 +2887,161 @@ class _DevicesScreenState extends State<DevicesScreen> {
     );
   }
 
+  static const List<({String key, String label})> _devicePermissionCatalog = [
+    (key: 'sales.offline_collection', label: 'Offline Collection'),
+    (key: 'sales.allow_returns', label: 'Allow Returns'),
+    (key: 'device.diagnostics', label: 'Diagnostics'),
+  ];
+
+  Future<void> _toggleDeviceFiscalisation(DeviceItem d, bool enable) async {
+    if (!_isAdminUser) return;
+    final reasonController = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(
+              enable ? Icons.verified_user_rounded : Icons.warning_amber_rounded,
+              color: enable ? Colors.green : Colors.amber,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(enable ? 'Enable Fiscalisation' : 'Bypass Fiscalisation'),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              enable
+                  ? 'Turn ON MRA/HEP fiscalisation for ${d.deviceName}? Invoices will post JSON to HEP and await QR/IRN before proceeding.'
+                  : 'Turn OFF fiscalisation for ${d.deviceName}? This tablet will bypass posting JSON to HEP and proceed without fiscalisation (testing only).',
+              style: const TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: reasonController,
+              decoration: const InputDecoration(
+                labelText: 'Reason (Optional, logged in Audit)',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: enable ? Colors.green : Colors.amber,
+              foregroundColor: Colors.black,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(enable ? 'Turn ON' : 'Turn OFF'),
+          ),
+        ],
+      ),
+    );
+    final reason = reasonController.text.trim();
+    reasonController.dispose();
+    if (confirmed != true) return;
+
+    setState(() => _isLoading = true);
+    try {
+      final headers = await _buildAuthHeaders();
+      final encodedId = Uri.encodeComponent(d.deviceId);
+      final url = Uri.parse('${ApiConfig.baseUrl}Devices/$encodedId/fiscalisation');
+      final resp = await http
+          .patch(
+            url,
+            headers: headers,
+            body: jsonEncode({
+              'isFiscalisationEnabled': enable,
+              'reason': reason,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+
+      if (resp.statusCode == 200 && resp.body.trim().isNotEmpty) {
+        final saved = DeviceItem.fromJson(jsonDecode(resp.body));
+        await _db.insertOrUpdateDeviceLocation(saved.toMap());
+        await _db.saveDevicePermissions(saved.deviceId, saved.permissions);
+        if (saved.deviceId.toLowerCase() == _currentDeviceId.toLowerCase()) {
+          await DeviceInfoService.instance.setFiscalisationEnabled(saved.isFiscalisationEnabled);
+          await DeviceInfoService.instance.setDevicePermissions(saved.permissions);
+        }
+        if (mounted) {
+          setState(() {
+            final idx = _devices.indexWhere((x) => x.deviceId == saved.deviceId);
+            if (idx >= 0) _devices[idx] = saved;
+            _applyFilter();
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '${saved.deviceName}: Fiscalisation ${saved.isFiscalisationEnabled ? "ENABLED" : "BYPASSED (TEST MODE)"}.',
+              ),
+              backgroundColor: saved.isFiscalisationEnabled ? Colors.green : Colors.amber.shade800,
+            ),
+          );
+        }
+      } else {
+        _showErrorSnackBar('Failed to update fiscalisation (HTTP ${resp.statusCode}).');
+      }
+    } catch (e) {
+      _showErrorSnackBar('Error updating fiscalisation: $e');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _toggleDevicePermission(DeviceItem d, String permissionKey, bool enable) async {
+    if (!_isAdminUser) return;
+    setState(() => _isLoading = true);
+    try {
+      final headers = await _buildAuthHeaders();
+      final encodedId = Uri.encodeComponent(d.deviceId);
+      final url = Uri.parse('${ApiConfig.baseUrl}Devices/$encodedId/permissions');
+      final resp = await http
+          .put(
+            url,
+            headers: headers,
+            body: jsonEncode({
+              'permissionKey': permissionKey,
+              'isEnabled': enable,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+
+      if (resp.statusCode == 200 && resp.body.trim().isNotEmpty) {
+        final saved = DeviceItem.fromJson(jsonDecode(resp.body));
+        await _db.saveDevicePermissions(saved.deviceId, saved.permissions);
+        if (saved.deviceId.toLowerCase() == _currentDeviceId.toLowerCase()) {
+          await DeviceInfoService.instance.setDevicePermissions(saved.permissions);
+        }
+        if (mounted) {
+          setState(() {
+            final idx = _devices.indexWhere((x) => x.deviceId == saved.deviceId);
+            if (idx >= 0) _devices[idx] = saved;
+            _applyFilter();
+          });
+        }
+      } else {
+        _showErrorSnackBar('Failed to update permission (HTTP ${resp.statusCode}).');
+      }
+    } catch (e) {
+      _showErrorSnackBar('Error updating permission: $e');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
   /// Section 8: Single Fleet Device Card
   Widget _buildFleetDeviceCard(DeviceItem d, ThemeData theme, bool isDark, Color primary) {
     final bool isCurrent = d.deviceId == _currentDeviceId;
@@ -3168,6 +3344,90 @@ class _DevicesScreenState extends State<DevicesScreen> {
               ),
             ],
           ),
+          if (_isAdminUser) ...[
+            const SizedBox(height: 10),
+            Divider(
+              height: 1,
+              color: isDark ? Colors.white12 : Colors.black12,
+            ),
+            const SizedBox(height: 8),
+            // Option A: Admin-only per-device Fiscalisation ON/OFF toggle
+            Row(
+              children: [
+                Icon(
+                  d.isFiscalisationEnabled ? Icons.verified_user_rounded : Icons.warning_amber_rounded,
+                  size: 16,
+                  color: d.isFiscalisationEnabled ? Colors.green : Colors.amber,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        d.isFiscalisationEnabled
+                            ? 'MRA Fiscalisation: ON'
+                            : 'MRA Fiscalisation: OFF (Test Mode)',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: d.isFiscalisationEnabled ? Colors.green : Colors.amber,
+                        ),
+                      ),
+                      Text(
+                        d.isFiscalisationEnabled
+                            ? 'Posts JSON to HEP server & awaits QR/IRN'
+                            : 'Bypassed — proceeds without HEP response',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: isDark ? Colors.white60 : Colors.black54,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Transform.scale(
+                  scale: 0.8,
+                  alignment: Alignment.centerRight,
+                  child: Switch.adaptive(
+                    value: d.isFiscalisationEnabled,
+                    activeColor: Colors.green,
+                    onChanged: (val) => _toggleDeviceFiscalisation(d, val),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            // Option B: Admin-only extensible per-device permissions (MSSQL DevicePermissions)
+            Theme(
+              data: theme.copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(bottom: 4),
+                dense: true,
+                title: Text(
+                  'Device Permissions (${d.permissions.values.where((v) => v).length}/${_devicePermissionCatalog.length} enabled)',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white70 : Colors.black87,
+                  ),
+                ),
+                children: _devicePermissionCatalog.map((perm) {
+                  final enabled = d.permissions[perm.key] ?? false;
+                  return SwitchListTile.adaptive(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(perm.label, style: const TextStyle(fontSize: 12)),
+                    subtitle: Text(perm.key, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                    value: enabled,
+                    activeColor: primary,
+                    onChanged: (val) => _toggleDevicePermission(d, perm.key, val),
+                  );
+                }).toList(),
+              ),
+            ),
+          ],
         ],
       ),
     );

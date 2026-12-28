@@ -8,6 +8,7 @@ import '../../../../core/services/device_info_service.dart';
 import '../local/local_database_helper.dart';
 import '../models/sales_invoice_product_model.dart';
 import '../models/sales_invoice_item_stock_model.dart';
+import '../../domain/models/stock_status.dart';
 import 'package:flutter/foundation.dart';
 
 class AssignedLorryScope {
@@ -72,6 +73,7 @@ class LorryLotAllocation {
   final String itemName;
   final String taxLevel;
   final String stockStatus;
+  final String? expiryDate;
   final double allocatedQty;
   final double lotAvailableQty;
 
@@ -85,6 +87,7 @@ class LorryLotAllocation {
     required this.itemName,
     required this.taxLevel,
     required this.stockStatus,
+    this.expiryDate,
     required this.allocatedQty,
     required this.lotAvailableQty,
   });
@@ -218,13 +221,20 @@ class SalesInvoiceProductRepository {
     }
   }
 
+  static String _expiredExprSql({String alias = ''}) {
+    final p = alias.isNotEmpty ? '$alias.' : '';
+    return "CASE WHEN ${p}expiryDate IS NOT NULL AND TRIM(${p}expiryDate) != '' AND SUBSTR(TRIM(${p}expiryDate), 1, 10) < date('now', 'localtime') THEN 1 ELSE 0 END";
+  }
+
   static String _statusOrderSql({String alias = ''}) {
     final p = alias.isNotEmpty ? '$alias.' : '';
+    final exp = _expiredExprSql(alias: alias);
     return "CASE "
-        "WHEN ${p}stockStatus >= 'A' AND ${p}stockStatus < 'B' THEN 0 "
-        "WHEN ${p}stockStatus >= 'Q' AND ${p}stockStatus < 'R' THEN 1 "
-        "WHEN ${p}stockStatus >= 'R' AND ${p}stockStatus < 'S' THEN 2 "
-        "ELSE 3 END";
+        "WHEN ${p}stockStatus >= 'A' AND ${p}stockStatus < 'B' AND $exp = 0 THEN 0 "
+        "WHEN ${p}stockStatus >= 'A' AND ${p}stockStatus < 'B' AND $exp = 1 THEN 1 "
+        "WHEN ${p}stockStatus >= 'Q' AND ${p}stockStatus < 'R' THEN 2 "
+        "WHEN ${p}stockStatus >= 'R' AND ${p}stockStatus < 'S' THEN 3 "
+        "ELSE 4 END";
   }
 
   Future<void> syncSalesInvoiceProducts(String siteCode) async {
@@ -273,6 +283,7 @@ class SalesInvoiceProductRepository {
     }
 
     final statusOrder = _statusOrderSql(alias: 'S');
+    final expiredExpr = _expiredExprSql(alias: 'S');
     final sql =
         '''
       SELECT
@@ -283,11 +294,13 @@ class SalesInvoiceProductRepository {
         MAX(S.cce0) AS cce0,
         MAX(S.barcode) AS barcode,
         MAX(COALESCE(NULLIF(S.salesUnit, ''), NULLIF(P.salesUnit, ''), 'UN')) AS salesUnit,
-        COALESCE(NULLIF(S.stockStatus, ''), 'A') AS stockStatus
+        COALESCE(NULLIF(S.stockStatus, ''), 'A') AS stockStatus,
+        MIN(CASE WHEN S.expiryDate IS NOT NULL AND TRIM(S.expiryDate) != '' THEN SUBSTR(TRIM(S.expiryDate), 1, 10) ELSE NULL END) AS expiryDate,
+        $expiredExpr AS isExpired
       FROM ${LocalDatabaseHelper.tableSalesInvoiceItemStockDetails} S
       LEFT JOIN ${LocalDatabaseHelper.tableSalesInvoiceProducts} P ON S.itemCode = P.sku
       $whereClause
-      GROUP BY S.itemCode, S.itemName, S.stockStatus
+      GROUP BY S.itemCode, S.itemName, S.stockStatus, $expiredExpr
       $havingClause
       ORDER BY $statusOrder, S.itemName
       LIMIT ? OFFSET ?
@@ -311,6 +324,8 @@ class SalesInvoiceProductRepository {
             cce0: (e['cce0'] as String?) ?? '',
             barcode: (e['barcode'] as String?) ?? '',
             stockStatus: (e['stockStatus'] as String?) ?? 'A',
+            expiryDate: StockStatus.normalizeExpiryDate(e['expiryDate']),
+            isExpiredOverride: ((e['isExpired'] as num?)?.toInt() ?? 0) == 1,
           ),
         )
         .toList();
@@ -335,6 +350,7 @@ class SalesInvoiceProductRepository {
 
     final whereClause = 'WHERE ${conditions.join(" AND ")}';
     final statusOrder = _statusOrderSql(alias: 'S');
+    final expiredExpr = _expiredExprSql(alias: 'S');
     final sql = '''
       SELECT
         S.itemCode AS sku,
@@ -344,11 +360,13 @@ class SalesInvoiceProductRepository {
         MAX(S.cce0) AS cce0,
         MAX(S.barcode) AS barcode,
         MAX(COALESCE(NULLIF(S.salesUnit, ''), NULLIF(P.salesUnit, ''), 'UN')) AS salesUnit,
-        COALESCE(NULLIF(S.stockStatus, ''), 'A') AS stockStatus
+        COALESCE(NULLIF(S.stockStatus, ''), 'A') AS stockStatus,
+        MIN(CASE WHEN S.expiryDate IS NOT NULL AND TRIM(S.expiryDate) != '' THEN SUBSTR(TRIM(S.expiryDate), 1, 10) ELSE NULL END) AS expiryDate,
+        $expiredExpr AS isExpired
       FROM ${LocalDatabaseHelper.tableSalesInvoiceItemStockDetails} S
       LEFT JOIN ${LocalDatabaseHelper.tableSalesInvoiceProducts} P ON S.itemCode = P.sku
       $whereClause
-      GROUP BY S.itemCode, S.itemName, S.stockStatus
+      GROUP BY S.itemCode, S.itemName, S.stockStatus, $expiredExpr
       ORDER BY $statusOrder, S.itemName
     ''';
 
@@ -366,6 +384,8 @@ class SalesInvoiceProductRepository {
             cce0: (e['cce0'] as String?) ?? '',
             barcode: (e['barcode'] as String?) ?? '',
             stockStatus: (e['stockStatus'] as String?) ?? 'A',
+            expiryDate: StockStatus.normalizeExpiryDate(e['expiryDate']),
+            isExpiredOverride: ((e['isExpired'] as num?)?.toInt() ?? 0) == 1,
           ),
         )
         .toList();
@@ -390,6 +410,7 @@ class SalesInvoiceProductRepository {
 
     final whereClause = 'WHERE ${conditions.join(' AND ')}';
     final statusOrder = _statusOrderSql(alias: 'S');
+    final expiredExpr = _expiredExprSql(alias: 'S');
 
     final sql = '''
       SELECT
@@ -400,11 +421,13 @@ class SalesInvoiceProductRepository {
         MAX(S.cce0) AS cce0,
         MAX(S.barcode) AS barcode,
         MAX(COALESCE(NULLIF(S.salesUnit, ''), NULLIF(P.salesUnit, ''), 'UN')) AS salesUnit,
-        COALESCE(NULLIF(S.stockStatus, ''), 'A') AS stockStatus
+        COALESCE(NULLIF(S.stockStatus, ''), 'A') AS stockStatus,
+        MIN(CASE WHEN S.expiryDate IS NOT NULL AND TRIM(S.expiryDate) != '' THEN SUBSTR(TRIM(S.expiryDate), 1, 10) ELSE NULL END) AS expiryDate,
+        $expiredExpr AS isExpired
       FROM ${LocalDatabaseHelper.tableSalesInvoiceItemStockDetails} S
       LEFT JOIN ${LocalDatabaseHelper.tableSalesInvoiceProducts} P ON S.itemCode = P.sku
       $whereClause
-      GROUP BY S.itemCode, S.itemName, S.stockStatus
+      GROUP BY S.itemCode, S.itemName, S.stockStatus, $expiredExpr
       ORDER BY $statusOrder, SUM(S.totalQty) DESC
       LIMIT 1
     ''';
@@ -424,6 +447,8 @@ class SalesInvoiceProductRepository {
         cce0: (e['cce0'] as String?) ?? '',
         barcode: (e['barcode'] as String?) ?? '',
         stockStatus: (e['stockStatus'] as String?) ?? 'A',
+        expiryDate: StockStatus.normalizeExpiryDate(e['expiryDate']),
+        isExpiredOverride: ((e['isExpired'] as num?)?.toInt() ?? 0) == 1,
       );
     }
     return null;
@@ -832,7 +857,10 @@ class SalesInvoiceProductRepository {
       SELECT * 
       FROM ${LocalDatabaseHelper.tableSalesInvoiceItemStockDetails}
       WHERE ${conditions.join(' AND ')}
-      ORDER BY $statusOrder, totalQty DESC
+      ORDER BY $statusOrder,
+               CASE WHEN expiryDate IS NULL OR TRIM(expiryDate) = '' THEN 1 ELSE 0 END,
+               SUBSTR(TRIM(COALESCE(expiryDate, '')), 1, 10) ASC,
+               totalQty DESC
     ''';
     final result = await db.rawQuery(sql, args);
 
@@ -865,6 +893,7 @@ class SalesInvoiceProductRepository {
     final baseArgs = <dynamic>[cleanSku];
     _appendLorryAndSiteConditions(baseConditions, baseArgs, scope);
     _appendStatusCondition(baseConditions, baseArgs, 'A');
+    baseConditions.add("(expiryDate IS NULL OR TRIM(expiryDate) = '' OR SUBSTR(TRIM(expiryDate), 1, 10) >= date('now', 'localtime'))");
     final baseWhere = baseConditions.join(' AND ');
 
     final sumResult = await db.rawQuery(
@@ -904,7 +933,8 @@ class SalesInvoiceProductRepository {
         LocalDatabaseHelper.tableSalesInvoiceItemStockDetails,
         where: '$baseWhere AND totalQty > 0',
         whereArgs: baseArgs,
-        orderBy: 'totalQty DESC',
+        orderBy:
+            "CASE WHEN expiryDate IS NULL OR TRIM(expiryDate) = '' THEN 1 ELSE 0 END, SUBSTR(TRIM(COALESCE(expiryDate, '')), 1, 10) ASC, totalQty DESC",
         limit: 1,
       );
       if (anyStockedLot.isNotEmpty) picked = anyStockedLot.first;
@@ -949,9 +979,18 @@ class SalesInvoiceProductRepository {
     if (requestedQty <= 0.0001 || lots.isEmpty) return const [];
 
     final sellableLots = lots.where((s) {
-      final rawStatus = s.stockStatus.trim().toUpperCase();
-      return rawStatus.isEmpty || rawStatus.startsWith('A');
+      return StockStatus.isRawSellable(s.stockStatus, expiryDate: s.expiryDate);
     }).toList();
+
+    // FEFO ordering: earliest valid expiry date first, null expiry last
+    sellableLots.sort((a, b) {
+      final ea = StockStatus.normalizeExpiryDate(a.expiryDate);
+      final eb = StockStatus.normalizeExpiryDate(b.expiryDate);
+      if (ea == null && eb == null) return 0;
+      if (ea == null) return 1;
+      if (eb == null) return -1;
+      return ea.compareTo(eb);
+    });
 
     if (sellableLots.isEmpty) return const [];
 
@@ -997,6 +1036,7 @@ class SalesInvoiceProductRepository {
           itemName: lot.itemName,
           taxLevel: lot.taxLevel,
           stockStatus: lot.stockStatus.trim().isNotEmpty ? lot.stockStatus : 'A',
+          expiryDate: StockStatus.normalizeExpiryDate(lot.expiryDate),
           allocatedQty: cleanTake,
           lotAvailableQty: netAvailable,
         ),

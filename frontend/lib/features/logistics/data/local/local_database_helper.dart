@@ -41,7 +41,7 @@ class UnsyncedSummary {
 
 class LocalDatabaseHelper {
   static const _databaseName = "InnodisApp.db";
-  static const _databaseVersion = 104;
+  static const _databaseVersion = 110;
   static const _schemaHealedPrefsKey = 'db_schema_healed_version';
 
   static const tableScans = 'tbl_scans';
@@ -87,6 +87,7 @@ class LocalDatabaseHelper {
   static const tableX3HistoryHeader = 'tbl_x3_history_header';
   static const tableX3HistoryLines = 'tbl_x3_history_lines';
   static const tableDeviceLocations = 'tbl_device_locations';
+  static const tableDevicePermissions = 'tbl_device_permissions';
   static const tableSiCreditNoteReasons = 'tbl_si_credit_note_reasons';
   static const tableSiBanks = 'tbl_si_banks';
 
@@ -557,6 +558,7 @@ class LocalDatabaseHelper {
 
     // Schema updates and healing
     await _safeAddColumn(_database!, tableSiInvoices, 'paymentTerm', 'TEXT');
+    await _safeAddColumn(_database!, tableSiInvoiceLines, 'discount3', 'REAL DEFAULT 0');
     await _safeAddColumn(_database!, tableSiCreditNotes, 'reason', 'TEXT');
     await _safeAddColumn(_database!, tableSiCreditNotes, 'salesRep', 'TEXT');
     await _safeAddColumn(_database!, tableSiCreditNotes, 'transactionMode', 'TEXT');
@@ -608,6 +610,8 @@ class LocalDatabaseHelper {
     await _safeAddColumn(_database!, tableSiPayments, 'isSynced', 'INTEGER DEFAULT 0');
     await _safeAddColumn(_database!, tableSiPayments, 'x3PaymentId', 'TEXT');
     await _safeAddColumn(_database!, tableSiPayments, 'x3InvoiceDocumentId', 'TEXT');
+    await _safeAddColumn(_database!, tableSiPayments, 'isPostedToX3', 'INTEGER NOT NULL DEFAULT 0');
+    await _safeAddColumn(_database!, tableSiPayments, 'x3JournalDocId', 'TEXT');
     await _safeAddColumn(_database!, tableSiPayments, 'syncError', 'TEXT');
     await _safeAddColumn(_database!, tableSiPayments, 'createdAt', 'TEXT');
     await _safeAddColumn(_database!, tableSiPayments, 'deviceId', 'TEXT');
@@ -617,6 +621,8 @@ class LocalDatabaseHelper {
 
     await _safeAddColumn(_database!, tableSiCreditNoteRefunds, 'isSynced', 'INTEGER DEFAULT 0');
     await _safeAddColumn(_database!, tableSiCreditNoteRefunds, 'x3PaymentId', 'TEXT');
+    await _safeAddColumn(_database!, tableSiCreditNoteRefunds, 'isPostedToX3', 'INTEGER NOT NULL DEFAULT 0');
+    await _safeAddColumn(_database!, tableSiCreditNoteRefunds, 'x3JournalDocId', 'TEXT');
     await _safeAddColumn(_database!, tableSiCreditNoteRefunds, 'syncError', 'TEXT');
     await _safeAddColumn(_database!, tableSiCreditNoteRefunds, 'createdAt', 'TEXT');
     await _safeAddColumn(_database!, tableSiCreditNoteRefunds, 'deviceId', 'TEXT');
@@ -632,6 +638,7 @@ class LocalDatabaseHelper {
     await _safeAddColumn(_database!, tableDeviceLocations, 'hepProfileId', 'TEXT');
     await _safeAddColumn(_database!, tableDeviceLocations, 'hepApiKey', 'TEXT');
     await _safeAddColumn(_database!, tableDeviceLocations, 'ebsCounterNo', "TEXT DEFAULT '1'");
+    await _safeAddColumn(_database!, tableSalesInvoiceItemStockDetails, 'expiryDate', 'TEXT');
     try {
       await _database!.execute('''
         CREATE INDEX IF NOT EXISTS idx_si_stock_loc_status
@@ -643,8 +650,9 @@ class LocalDatabaseHelper {
       ''');
     } catch (_) {}
     await _safeAddColumn(_database!, tableDeviceLocations, 'isLocked', 'INTEGER DEFAULT 1');
-    await _safeAddColumn(_database!, tableDeviceLocations, 'isLicensed', 'INTEGER DEFAULT 1');
-    await _safeAddColumn(_database!, tableDeviceLocations, 'licenseStatus', "TEXT DEFAULT 'VALID'");
+      await _safeAddColumn(_database!, tableDeviceLocations, 'isLicensed', 'INTEGER DEFAULT 1');
+      await _safeAddColumn(_database!, tableDeviceLocations, 'isFiscalisationEnabled', 'INTEGER NOT NULL DEFAULT 1');
+      await _safeAddColumn(_database!, tableDeviceLocations, 'licenseStatus', "TEXT DEFAULT 'VALID'");
     await _safeAddColumn(_database!, tableDeviceLocations, 'licenseUpdatedAt', 'TEXT');
     await _safeAddColumn(_database!, tableDeviceLocations, 'licenseUpdatedBy', 'TEXT');
 
@@ -732,9 +740,19 @@ class LocalDatabaseHelper {
           userName TEXT,
           deviceId TEXT,
           isSynced INTEGER DEFAULT 0,
-          syncedAt TEXT
+          syncedAt TEXT,
+          receiptRef TEXT,
+          isPostedToX3 INTEGER DEFAULT 0,
+          x3JournalDocId TEXT
         )
       ''');
+      await _safeAddColumn(_database!, tableSiOpenInvoicePayments, 'receiptRef', 'TEXT');
+      await _safeAddColumn(_database!, tableSiOpenInvoicePayments, 'isPostedToX3', 'INTEGER NOT NULL DEFAULT 0');
+      await _safeAddColumn(_database!, tableSiOpenInvoicePayments, 'x3JournalDocId', 'TEXT');
+      await _safeAddColumn(_database!, tableSalesInvoiceCustomers, 'x3OutstandingBalance', 'REAL');
+      await _database!.execute('UPDATE $tableSalesInvoiceCustomers SET x3OutstandingBalance = outstandingBalance WHERE x3OutstandingBalance IS NULL');
+      await _database!.execute('CREATE INDEX IF NOT EXISTS idx_open_inv_pay_receipt_ref ON $tableSiOpenInvoicePayments(receiptRef)');
+      await _database!.execute('CREATE INDEX IF NOT EXISTS idx_open_inv_pay_post_state ON $tableSiOpenInvoicePayments(customerNo, isPostedToX3)');
     } catch (_) {}
 
     try {
@@ -818,6 +836,8 @@ class LocalDatabaseHelper {
       ''');
       await _database!.execute('CREATE INDEX IF NOT EXISTS ix_x3l_invoice ON $tableX3HistoryLines(invoiceNumber)');
       await _database!.execute('CREATE INDEX IF NOT EXISTS ix_x3l_product ON $tableX3HistoryLines(productCode)');
+      await _safeAddColumn(_database!, tableX3HistoryLines, 'lotNumber', "TEXT DEFAULT ''");
+      await _safeAddColumn(_database!, tableX3HistoryLines, 'warehouse', "TEXT DEFAULT ''");
     } catch (_) {}
 
     try {
@@ -2590,6 +2610,73 @@ class LocalDatabaseHelper {
         debugPrint('Migration error v104 ($tableSalesInvoiceCustomers index): $e');
       }
     }
+
+    if (oldVersion < 105) {
+      debugPrint('DB Upgrade: Adding offline-first balance & multi-invoice receipt grouping columns (v105)');
+      await _safeAddColumn(db, tableSalesInvoiceCustomers, 'x3OutstandingBalance', 'REAL');
+      await _safeAddColumn(db, tableSiOpenInvoicePayments, 'receiptRef', 'TEXT');
+      await _safeAddColumn(db, tableSiOpenInvoicePayments, 'isPostedToX3', 'INTEGER NOT NULL DEFAULT 0');
+      await _safeAddColumn(db, tableSiOpenInvoicePayments, 'x3JournalDocId', 'TEXT');
+      try {
+        await db.execute(
+          'UPDATE $tableSalesInvoiceCustomers SET x3OutstandingBalance = outstandingBalance WHERE x3OutstandingBalance IS NULL',
+        );
+        await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_open_inv_pay_receipt_ref ON $tableSiOpenInvoicePayments(receiptRef)',
+        );
+        await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_open_inv_pay_post_state ON $tableSiOpenInvoicePayments(customerNo, isPostedToX3)',
+        );
+      } catch (e) {
+        debugPrint('Migration error v105 indexes/backfill: $e');
+      }
+    }
+
+    if (oldVersion < 106) {
+      debugPrint('DB Upgrade: Adding per-device fiscalisation toggle & permissions cache table (v106)');
+      await _safeAddColumn(db, tableDeviceLocations, 'isFiscalisationEnabled', 'INTEGER NOT NULL DEFAULT 1');
+      try {
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS $tableDevicePermissions (
+            deviceId TEXT NOT NULL,
+            permissionKey TEXT NOT NULL,
+            isEnabled INTEGER NOT NULL DEFAULT 0,
+            updatedAt TEXT,
+            PRIMARY KEY (deviceId, permissionKey)
+          )
+        ''');
+      } catch (e) {
+        debugPrint('Migration error v106 ($tableDevicePermissions): $e');
+      }
+    }
+
+    if (oldVersion < 107) {
+      debugPrint('DB Upgrade: Ensuring discount3 column exists on tbl_si_invoice_lines (v107)');
+      await _safeAddColumn(db, tableSiInvoiceLines, 'discount3', 'REAL DEFAULT 0');
+      await _safeAddColumn(db, tableSiInvoiceLines, 'discountAmountFlat', 'REAL DEFAULT 0');
+      await _safeAddColumn(db, tableSiInvoiceLines, 'pricingSource', "TEXT DEFAULT ''");
+      await _safeAddColumn(db, tableSiInvoiceLines, 'priceListCode', "TEXT DEFAULT ''");
+      await _safeAddColumn(db, tableSiInvoiceLines, 'reasonType', 'INTEGER DEFAULT 0');
+    }
+
+    if (oldVersion < 108) {
+      debugPrint('DB Upgrade: Adding ZGAS posting tracking columns for device-generated batches (v108)');
+      await _safeAddColumn(db, tableSiPayments, 'isPostedToX3', 'INTEGER NOT NULL DEFAULT 0');
+      await _safeAddColumn(db, tableSiPayments, 'x3JournalDocId', 'TEXT');
+      await _safeAddColumn(db, tableSiCreditNoteRefunds, 'isPostedToX3', 'INTEGER NOT NULL DEFAULT 0');
+      await _safeAddColumn(db, tableSiCreditNoteRefunds, 'x3JournalDocId', 'TEXT');
+    }
+
+    if (oldVersion < 109) {
+      debugPrint('DB Upgrade: Adding expiryDate column to tbl_si_item_stock_details (v109)');
+      await _safeAddColumn(db, tableSalesInvoiceItemStockDetails, 'expiryDate', 'TEXT');
+    }
+
+    if (oldVersion < 110) {
+      debugPrint('DB Upgrade: Adding lotNumber and warehouse to tbl_x3_history_lines (v110)');
+      await _safeAddColumn(db, tableX3HistoryLines, 'lotNumber', "TEXT DEFAULT ''");
+      await _safeAddColumn(db, tableX3HistoryLines, 'warehouse', "TEXT DEFAULT ''");
+    }
   }
 
   Future _onCreate(Database db, int version) async {
@@ -2609,6 +2696,7 @@ class LocalDatabaseHelper {
         barcode TEXT DEFAULT "",
         siteCode TEXT DEFAULT "",
         stockStatus TEXT DEFAULT 'A',
+        expiryDate TEXT,
         isSynced INTEGER NOT NULL DEFAULT 1,
         createdAt TEXT,
         updatedAt TEXT,
@@ -2642,6 +2730,7 @@ class LocalDatabaseHelper {
         statusFlag TEXT,
         taxRule TEXT,
         outstandingBalance REAL DEFAULT 0,
+        x3OutstandingBalance REAL,
         bcgcod TEXT,
         tsccod TEXT,
         bpcsho TEXT,
@@ -2723,6 +2812,7 @@ class LocalDatabaseHelper {
         quantity REAL,
         basePrice REAL,
         discountAmount REAL,
+        discount3 REAL DEFAULT 0,
         vatAmount REAL,
         total REAL,
         lotNumber TEXT,
@@ -2756,6 +2846,8 @@ class LocalDatabaseHelper {
         isSynced INTEGER DEFAULT 0,
         x3PaymentId TEXT,
         x3InvoiceDocumentId TEXT,
+        isPostedToX3 INTEGER NOT NULL DEFAULT 0,
+        x3JournalDocId TEXT,
         syncError TEXT,
         createdAt TEXT,
         deviceId TEXT,
@@ -2833,6 +2925,8 @@ class LocalDatabaseHelper {
         chequeDate TEXT,
         isSynced INTEGER DEFAULT 0,
         x3PaymentId TEXT,
+        isPostedToX3 INTEGER NOT NULL DEFAULT 0,
+        x3JournalDocId TEXT,
         syncError TEXT,
         createdAt TEXT,
         deviceId TEXT,
@@ -4517,6 +4611,7 @@ class LocalDatabaseHelper {
       'statusFlag': customer['statusFlag'],
       'taxRule': customer['taxRule'],
       'outstandingBalance': customer['outstandingBalance'],
+      'x3OutstandingBalance': customer['outstandingBalance'],
       'bcgcod': (customer['bcgcod'] ?? customer['Bcgcod'])?.toString().trim() ?? '',
       'tsccod': (customer['tsccod'] ?? customer['Tsccod'])?.toString().trim() ?? '',
       'bpcsho': (customer['bpcsho'] ?? customer['Bpcsho'])?.toString().trim() ?? '',
@@ -4577,6 +4672,21 @@ class LocalDatabaseHelper {
         }
         await batch.commit(noResult: true);
         await Future.delayed(Duration.zero);
+      }
+
+      // Preserve unposted offline/staged local balance deltas across full customer refreshes
+      final affectedRows = await txn.rawQuery('''
+        SELECT DISTINCT customerNo AS code FROM $tableSiOpenInvoicePayments WHERE COALESCE(isPostedToX3, 0) = 0 AND customerNo IS NOT NULL AND customerNo != ''
+        UNION
+        SELECT DISTINCT customerCode AS code FROM $tableSiInvoices WHERE COALESCE(isSynced, 0) = 0 AND COALESCE(isReversed, 0) = 0 AND customerCode IS NOT NULL AND customerCode != ''
+        UNION
+        SELECT DISTINCT customerCode AS code FROM $tableSiCreditNotes WHERE COALESCE(isSynced, 0) = 0 AND UPPER(COALESCE(settlementType, '')) = 'CREDIT' AND customerCode IS NOT NULL AND customerCode != ''
+      ''');
+      for (final row in affectedRows) {
+        final code = row['code']?.toString().trim() ?? '';
+        if (code.isNotEmpty) {
+          await recomputeCustomerEffectiveBalance(txn, code);
+        }
       }
     });
   }
@@ -4652,6 +4762,13 @@ class LocalDatabaseHelper {
   
   Future<List<Map<String, dynamic>>> getUnsyncedSalesInvoices() async {
     final db = await database;
+    if (!DeviceInfoService.instance.isFiscalisationEnabled) {
+      return await db.query(
+        tableSiInvoices,
+        where: '(isSynced = ? OR isSynced IS NULL) AND (isReversed = ? OR isReversed IS NULL)',
+        whereArgs: [0, 0],
+      );
+    }
     return await db.query(
       tableSiInvoices,
       where: '(isSynced = ? OR isSynced IS NULL) AND (isReversed = ? OR isReversed IS NULL) AND isFiscalised = ?',
@@ -4714,6 +4831,21 @@ class LocalDatabaseHelper {
         await batch.commit(noResult: true);
         await Future.delayed(Duration.zero);
       }
+
+      // Preserve unposted offline/staged local balance deltas across full customer refreshes
+      final affectedRows = await txn.rawQuery('''
+        SELECT DISTINCT customerNo AS code FROM $tableSiOpenInvoicePayments WHERE COALESCE(isPostedToX3, 0) = 0 AND customerNo IS NOT NULL AND customerNo != ''
+        UNION
+        SELECT DISTINCT customerCode AS code FROM $tableSiInvoices WHERE COALESCE(isSynced, 0) = 0 AND COALESCE(isReversed, 0) = 0 AND customerCode IS NOT NULL AND customerCode != ''
+        UNION
+        SELECT DISTINCT customerCode AS code FROM $tableSiCreditNotes WHERE COALESCE(isSynced, 0) = 0 AND UPPER(COALESCE(settlementType, '')) = 'CREDIT' AND customerCode IS NOT NULL AND customerCode != ''
+      ''');
+      for (final row in affectedRows) {
+        final code = row['code']?.toString().trim() ?? '';
+        if (code.isNotEmpty) {
+          await recomputeCustomerEffectiveBalance(txn, code);
+        }
+      }
     });
   }
 
@@ -4752,6 +4884,14 @@ class LocalDatabaseHelper {
 
   Future<List<Map<String, dynamic>>> getUnsyncedCreditNotes() async {
     final db = await database;
+    if (!DeviceInfoService.instance.isFiscalisationEnabled) {
+      return await db.query(
+        tableSiCreditNotes,
+        where: 'isSynced = ? OR isSynced IS NULL',
+        whereArgs: [0],
+        orderBy: 'createdAt DESC',
+      );
+    }
     return await db.query(
       tableSiCreditNotes,
       where: '(isSynced = ? OR isSynced IS NULL) AND isFiscalised = ?',
@@ -5089,10 +5229,10 @@ class LocalDatabaseHelper {
   Future<void> refreshOpenInvoices(List<dynamic> rawList) async {
     final db = await database;
     await db.transaction((txn) async {
-      // Reconcile with pending offline local payments
+      // Reconcile with pending local payments not yet posted to Sage X3 via EOD ZGAS
       final unsynced = await txn.query(
         tableSiOpenInvoicePayments,
-        where: 'isSynced = 0',
+        where: 'COALESCE(isPostedToX3, 0) = 0',
       );
       final Map<String, double> pendingPayments = {};
       for (final p in unsynced) {
@@ -5178,10 +5318,10 @@ class LocalDatabaseHelper {
         whereArgs: [cust],
       );
 
-      // 2. Reconcile with pending offline local payments for this customer
+      // 2. Reconcile with pending local payments not yet posted to Sage X3 via EOD ZGAS
       final unsynced = await txn.query(
         tableSiOpenInvoicePayments,
-        where: 'customerNo = ? AND isSynced = 0',
+        where: 'customerNo = ? AND COALESCE(isPostedToX3, 0) = 0',
         whereArgs: [cust],
       );
       final Map<String, double> pendingPayments = {};
@@ -5262,8 +5402,9 @@ class LocalDatabaseHelper {
     String? name,
   }) async {
     final db = await database;
+    final cleanCode = customerCode.trim();
     final Map<String, dynamic> updates = {};
-    if (outstandingBalance != null) updates['outstandingBalance'] = outstandingBalance;
+    if (outstandingBalance != null) updates['x3OutstandingBalance'] = outstandingBalance;
     if (creditLimit != null) updates['creditLimit'] = creditLimit;
     if (statusFlag != null && statusFlag.isNotEmpty) updates['statusFlag'] = statusFlag;
     if (paymentTerm != null && paymentTerm.isNotEmpty) updates['paymentTerm'] = paymentTerm;
@@ -5271,13 +5412,117 @@ class LocalDatabaseHelper {
     if (name != null && name.isNotEmpty) updates[colName] = name;
 
     if (updates.isNotEmpty) {
-      await db.update(
-        tableSalesInvoiceCustomers,
-        updates,
-        where: '$colCode = ?',
-        whereArgs: [customerCode.trim()],
-      );
+      await db.transaction((txn) async {
+        await txn.update(
+          tableSalesInvoiceCustomers,
+          updates,
+          where: '$colCode = ?',
+          whereArgs: [cleanCode],
+        );
+        if (outstandingBalance != null) {
+          await recomputeCustomerEffectiveBalance(txn, cleanCode);
+        }
+      });
     }
+  }
+
+  /// Idempotently computes and saves `tbl_si_customers.outstandingBalance` from the last
+  /// authoritative Sage X3 balance plus all unposted local deltas:
+  ///   effective = x3OutstandingBalance + unpostedCreditSales - unpostedCollections - unpostedCreditReturns
+  Future<double> recomputeCustomerEffectiveBalance(
+    DatabaseExecutor dbExec,
+    String customerCode,
+  ) async {
+    final cleanCode = customerCode.trim();
+    if (cleanCode.isEmpty) return 0.0;
+
+    final custRows = await dbExec.query(
+      tableSalesInvoiceCustomers,
+      columns: ['x3OutstandingBalance', 'outstandingBalance'],
+      where: '$colCode = ?',
+      whereArgs: [cleanCode],
+      limit: 1,
+    );
+    if (custRows.isEmpty) return 0.0;
+
+    final rawX3 = custRows.first['x3OutstandingBalance'];
+    final baseBalance = (rawX3 as num?)?.toDouble() ??
+        (custRows.first['outstandingBalance'] as num?)?.toDouble() ??
+        0.0;
+
+    double unpostedCollections = 0.0;
+    try {
+      final colRes = await dbExec.rawQuery(
+        'SELECT COALESCE(SUM(amount), 0.0) AS total FROM $tableSiOpenInvoicePayments WHERE customerNo = ? AND COALESCE(isPostedToX3, 0) = 0',
+        [cleanCode],
+      );
+      unpostedCollections = (colRes.first['total'] as num?)?.toDouble() ?? 0.0;
+    } catch (_) {}
+
+    double unpostedCreditSales = 0.0;
+    try {
+      final payRes = await dbExec.rawQuery(
+        '''
+        SELECT COALESCE(SUM(P.amount), 0.0) AS total
+        FROM $tableSiPayments P
+        INNER JOIN $tableSiInvoices I ON P.invoiceId = I.invoiceId
+        WHERE I.customerCode = ?
+          AND COALESCE(I.isSynced, 0) = 0
+          AND COALESCE(I.isReversed, 0) = 0
+          AND UPPER(P.method) = 'CREDIT'
+        ''',
+        [cleanCode],
+      );
+      final invRes = await dbExec.rawQuery(
+        '''
+        SELECT COALESCE(SUM(I.grandTotal), 0.0) AS total
+        FROM $tableSiInvoices I
+        WHERE I.customerCode = ?
+          AND COALESCE(I.isSynced, 0) = 0
+          AND COALESCE(I.isReversed, 0) = 0
+          AND (UPPER(I.status) = 'CREDIT' OR UPPER(I.status) = 'UNPAID')
+          AND NOT EXISTS (SELECT 1 FROM $tableSiPayments P WHERE P.invoiceId = I.invoiceId)
+        ''',
+        [cleanCode],
+      );
+      unpostedCreditSales = ((payRes.first['total'] as num?)?.toDouble() ?? 0.0) +
+          ((invRes.first['total'] as num?)?.toDouble() ?? 0.0);
+    } catch (_) {}
+
+    double unpostedCreditReturns = 0.0;
+    try {
+      final crnRes = await dbExec.rawQuery(
+        '''
+        SELECT COALESCE(SUM(grandTotal), 0.0) AS total
+        FROM $tableSiCreditNotes
+        WHERE customerCode = ?
+          AND COALESCE(isSynced, 0) = 0
+          AND UPPER(COALESCE(settlementType, '')) = 'CREDIT'
+        ''',
+        [cleanCode],
+      );
+      unpostedCreditReturns = (crnRes.first['total'] as num?)?.toDouble() ?? 0.0;
+    } catch (_) {}
+
+    final computed = baseBalance + unpostedCreditSales - unpostedCollections - unpostedCreditReturns;
+    final effective = double.parse((computed < 0.0 ? 0.0 : computed).toStringAsFixed(2));
+
+    await dbExec.update(
+      tableSalesInvoiceCustomers,
+      {
+        'x3OutstandingBalance': baseBalance,
+        'outstandingBalance': effective,
+      },
+      where: '$colCode = ?',
+      whereArgs: [cleanCode],
+    );
+    return effective;
+  }
+
+  /// Convenience wrapper using the main database instance.
+  Future<double> refreshCustomerEffectiveBalance(String customerCode) async {
+    final db = await database;
+    return recomputeCustomerEffectiveBalance(db, customerCode);
   }
 
   Future<List<Map<String, dynamic>>> getOpenInvoices({
@@ -5339,14 +5584,18 @@ class LocalDatabaseHelper {
   Future<void> recordOpenInvoicePayment(Map<String, dynamic> paymentData) async {
     final db = await database;
     await db.transaction((txn) async {
+      final rowToInsert = Map<String, dynamic>.from(paymentData);
+      rowToInsert.putIfAbsent('isPostedToX3', () => 0);
+
       await txn.insert(
         tableSiOpenInvoicePayments,
-        paymentData,
+        rowToInsert,
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
 
-      final docNo = (paymentData['documentNo'] ?? '').toString();
-      final paidAmt = (paymentData['amount'] as num?)?.toDouble() ?? 0.0;
+      final docNo = (rowToInsert['documentNo'] ?? '').toString();
+      final custNo = (rowToInsert['customerNo'] ?? '').toString().trim();
+      final paidAmt = (rowToInsert['amount'] as num?)?.toDouble() ?? 0.0;
 
       if (docNo.isNotEmpty && paidAmt > 0) {
         final existing = await txn.query(
@@ -5382,7 +5631,163 @@ class LocalDatabaseHelper {
           );
         }
       }
+
+      if (custNo.isNotEmpty && paidAmt > 0) {
+        await recomputeCustomerEffectiveBalance(txn, custNo);
+      }
     });
+  }
+
+  /// Returns paymentIds that have been staged on the backend (isSynced=1) but not yet posted to Sage X3 via EOD ZGAS.
+  Future<List<String>> getAwaitingEodOpenInvoicePaymentIds() async {
+    final db = await database;
+    final rows = await db.query(
+      tableSiOpenInvoicePayments,
+      columns: ['paymentId'],
+      where: 'isSynced = 1 AND COALESCE(isPostedToX3, 0) = 0',
+    );
+    return rows
+        .map((r) => (r['paymentId'] ?? '').toString().trim())
+        .where((id) => id.isNotEmpty)
+        .toList();
+  }
+
+  /// Marks open-invoice payment rows confirmed as posted by EOD ZGAS, then recomputes affected customer balances.
+  Future<int> markOpenInvoicePaymentsPostedToX3(List<Map<String, dynamic>> statuses) async {
+    if (statuses.isEmpty) return 0;
+    final db = await database;
+    final affectedCustomers = <String>{};
+    int updatedCount = 0;
+
+    await db.transaction((txn) async {
+      for (final st in statuses) {
+        final isPosted = st['isProcessedByX3'] == true || st['isProcessedByX3'] == 1;
+        if (!isPosted) continue;
+        final paymentId = (st['paymentId'] ?? '').toString().trim();
+        if (paymentId.isEmpty) continue;
+        final x3DocId = st['x3PaymentId']?.toString().trim();
+
+        final existing = await txn.query(
+          tableSiOpenInvoicePayments,
+          columns: ['customerNo'],
+          where: 'paymentId = ?',
+          whereArgs: [paymentId],
+          limit: 1,
+        );
+        if (existing.isEmpty) continue;
+        final custNo = (existing.first['customerNo'] ?? '').toString().trim();
+        if (custNo.isNotEmpty) affectedCustomers.add(custNo);
+
+        await txn.update(
+          tableSiOpenInvoicePayments,
+          {
+            'isPostedToX3': 1,
+            if (x3DocId != null && x3DocId.isNotEmpty) 'x3JournalDocId': x3DocId,
+          },
+          where: 'paymentId = ?',
+          whereArgs: [paymentId],
+        );
+        updatedCount++;
+      }
+
+      for (final custNo in affectedCustomers) {
+        await recomputeCustomerEffectiveBalance(txn, custNo);
+      }
+    });
+
+    return updatedCount;
+  }
+
+  /// Marks local SQLite payment/refund/collection rows confirmed posted by device-generated ZGAS SOAP.
+  Future<int> markLocalZgasLinesPosted(List<Map<String, dynamic>> postedLines) async {
+    if (postedLines.isEmpty) return 0;
+    final db = await database;
+    final affectedCustomers = <String>{};
+    int updated = 0;
+
+    await db.transaction((txn) async {
+      for (final line in postedLines) {
+        final source = (line['sourceTable'] ?? '').toString().trim().toUpperCase();
+        final rawId = (line['localPaymentId'] ?? '').toString().trim();
+        final docId = (line['x3JournalDocId'] ?? '').toString().trim();
+        if (rawId.isEmpty) continue;
+
+        final updates = <String, dynamic>{
+          'isPostedToX3': 1,
+          if (docId.isNotEmpty) 'x3JournalDocId': docId,
+        };
+
+        if (source == 'SI_PAYMENT') {
+          final intId = int.tryParse(rawId);
+          if (intId != null) {
+            updated += await txn.update(
+              tableSiPayments,
+              {
+                ...updates,
+                'isSynced': 1,
+                if (docId.isNotEmpty) 'x3PaymentId': docId,
+              },
+              where: 'paymentId = ?',
+              whereArgs: [intId],
+            );
+          }
+        } else if (source == 'CREDIT_NOTE_REFUND') {
+          final intId = int.tryParse(rawId);
+          if (intId != null) {
+            updated += await txn.update(
+              tableSiCreditNoteRefunds,
+              {
+                ...updates,
+                'isSynced': 1,
+                if (docId.isNotEmpty) 'x3PaymentId': docId,
+              },
+              where: 'refundId = ?',
+              whereArgs: [intId],
+            );
+          }
+        } else if (source == 'OPEN_INVOICE_PAYMENT') {
+          final row = await txn.query(
+            tableSiOpenInvoicePayments,
+            columns: ['customerNo'],
+            where: 'paymentId = ?',
+            whereArgs: [rawId],
+            limit: 1,
+          );
+          if (row.isNotEmpty) {
+            final cust = (row.first['customerNo'] ?? '').toString().trim();
+            if (cust.isNotEmpty) affectedCustomers.add(cust);
+          }
+          updated += await txn.update(
+            tableSiOpenInvoicePayments,
+            {
+              ...updates,
+              'isSynced': 1,
+            },
+            where: 'paymentId = ?',
+            whereArgs: [rawId],
+          );
+        }
+      }
+
+      for (final cust in affectedCustomers) {
+        await recomputeCustomerEffectiveBalance(txn, cust);
+      }
+    });
+
+    return updated;
+  }
+
+  /// Fetches all allocation rows sharing the same [receiptRef] for grouped multi-invoice display & reprinting.
+  Future<List<Map<String, dynamic>>> getOpenInvoicePaymentsByReceiptRef(String receiptRef) async {
+    final cleanRef = receiptRef.trim();
+    if (cleanRef.isEmpty) return [];
+    final db = await database;
+    return await db.query(
+      tableSiOpenInvoicePayments,
+      where: 'receiptRef = ?',
+      whereArgs: [cleanRef],
+      orderBy: 'documentNo ASC',
+    );
   }
 
   Future<List<Map<String, dynamic>>> getUnsyncedOpenInvoicePayments() async {
@@ -5573,6 +5978,8 @@ class LocalDatabaseHelper {
                   'lineAmountIncTax': (line['lineAmountIncTax'] as num?)?.toDouble() ?? 0.0,
                   'discountValue1': (line['discountValue1'] as num?)?.toDouble() ?? 0.0,
                   'discountValue2': (line['discountValue2'] as num?)?.toDouble() ?? 0.0,
+                  'lotNumber': line['lotNumber']?.toString().trim() ?? '',
+                  'warehouse': line['warehouse']?.toString().trim() ?? '',
                 },
                 conflictAlgorithm: ConflictAlgorithm.replace,
               );
@@ -5752,6 +6159,7 @@ class LocalDatabaseHelper {
       'ebsCounterNo': "TEXT DEFAULT '1'",
       'isLocked': 'INTEGER DEFAULT 1',
       'isLicensed': 'INTEGER DEFAULT 1',
+      'isFiscalisationEnabled': 'INTEGER NOT NULL DEFAULT 1',
       'licenseStatus': "TEXT DEFAULT 'VALID'",
       'licenseUpdatedAt': 'TEXT',
       'licenseUpdatedBy': 'TEXT',
@@ -5811,6 +6219,7 @@ class LocalDatabaseHelper {
     final db = await database;
     final sanitized = Map<String, dynamic>.from(row);
     sanitized.remove('macAddress');
+    sanitized.remove('permissions');
     if (sanitized.containsKey('isActive')) {
       sanitized['isActive'] = (sanitized['isActive'] == true || sanitized['isActive'] == 1) ? 1 : 0;
     }
@@ -5819,6 +6228,10 @@ class LocalDatabaseHelper {
     }
     if (sanitized.containsKey('isLicensed')) {
       sanitized['isLicensed'] = (sanitized['isLicensed'] == true || sanitized['isLicensed'] == 1) ? 1 : 0;
+    }
+    if (sanitized.containsKey('isFiscalisationEnabled')) {
+      sanitized['isFiscalisationEnabled'] =
+          (sanitized['isFiscalisationEnabled'] == true || sanitized['isFiscalisationEnabled'] == 1) ? 1 : 0;
     }
 
     try {
@@ -5847,6 +6260,7 @@ class LocalDatabaseHelper {
       for (final item in items) {
         final sanitized = Map<String, dynamic>.from(item);
         sanitized.remove('macAddress');
+        sanitized.remove('permissions');
         if (sanitized.containsKey('isActive')) {
           sanitized['isActive'] = (sanitized['isActive'] == true || sanitized['isActive'] == 1) ? 1 : 0;
         }
@@ -5855,6 +6269,10 @@ class LocalDatabaseHelper {
         }
         if (sanitized.containsKey('isLicensed')) {
           sanitized['isLicensed'] = (sanitized['isLicensed'] == true || sanitized['isLicensed'] == 1) ? 1 : 0;
+        }
+        if (sanitized.containsKey('isFiscalisationEnabled')) {
+          sanitized['isFiscalisationEnabled'] =
+              (sanitized['isFiscalisationEnabled'] == true || sanitized['isFiscalisationEnabled'] == 1) ? 1 : 0;
         }
         b.insert(
           tableDeviceLocations,
@@ -5877,6 +6295,58 @@ class LocalDatabaseHelper {
       } else {
         rethrow;
       }
+    }
+  }
+
+  Future<void> saveDevicePermissions(String deviceId, Map<String, bool> permissions) async {
+    final cleanId = deviceId.trim();
+    if (cleanId.isEmpty) return;
+    final db = await database;
+    final nowIso = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.execute('''
+        CREATE TABLE IF NOT EXISTS $tableDevicePermissions (
+          deviceId TEXT NOT NULL,
+          permissionKey TEXT NOT NULL,
+          isEnabled INTEGER NOT NULL DEFAULT 0,
+          updatedAt TEXT,
+          PRIMARY KEY (deviceId, permissionKey)
+        )
+      ''');
+      await txn.delete(tableDevicePermissions, where: 'deviceId = ?', whereArgs: [cleanId]);
+      final batch = txn.batch();
+      permissions.forEach((key, value) {
+        batch.insert(
+          tableDevicePermissions,
+          {
+            'deviceId': cleanId,
+            'permissionKey': key.trim().toLowerCase(),
+            'isEnabled': value ? 1 : 0,
+            'updatedAt': nowIso,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      });
+      await batch.commit(noResult: true);
+    });
+  }
+
+  Future<Map<String, bool>> getDevicePermissions(String deviceId) async {
+    final cleanId = deviceId.trim();
+    if (cleanId.isEmpty) return {};
+    try {
+      final db = await database;
+      final rows = await db.query(
+        tableDevicePermissions,
+        where: 'deviceId = ?',
+        whereArgs: [cleanId],
+      );
+      return {
+        for (final r in rows)
+          (r['permissionKey'] ?? '').toString().toLowerCase(): (r['isEnabled'] ?? 0) == 1,
+      };
+    } catch (_) {
+      return {};
     }
   }
 

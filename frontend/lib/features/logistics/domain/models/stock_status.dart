@@ -23,13 +23,142 @@ enum StockStatus {
     }
     if (normalized.startsWith(codeQuarantine)) return StockStatus.quarantine;
     if (normalized.startsWith(codeRejected)) return StockStatus.rejected;
-    return StockStatus.approved;
+    if (normalized.startsWith(codeApproved)) return StockStatus.approved;
+    // Fail-closed: unknown non-empty status codes must not be treated as sellable.
+    return StockStatus.rejected;
   }
 
-  static bool isRawSellable(String? rawCode) {
+  static bool isRawSellable(String? rawCode, {String? expiryDate, DateTime? now}) {
+    if (isDateExpired(expiryDate, now: now)) return false;
     if (rawCode == null || rawCode.trim().isEmpty) return true;
     final normalized = rawCode.trim().toUpperCase();
     return normalized == codeApproved || normalized.startsWith(codeApproved);
+  }
+
+  /// Normalizes a date string (ISO 8601 or `YYYY-MM-DD`) into `YYYY-MM-DD`.
+  /// Returns `null` for empty strings or Sage X3 sentinel dates (`<= 1900-01-01`).
+  static String? normalizeExpiryDate(dynamic raw) {
+    if (raw == null) return null;
+    final str = raw.toString().trim();
+    if (str.isEmpty) return null;
+    final dt = DateTime.tryParse(str);
+    if (dt != null) {
+      if (dt.year <= 1900) return null;
+      final y = dt.year.toString().padLeft(4, '0');
+      final m = dt.month.toString().padLeft(2, '0');
+      final d = dt.day.toString().padLeft(2, '0');
+      return '$y-$m-$d';
+    }
+    final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(str);
+    if (match != null) {
+      final y = int.tryParse(match.group(1)!) ?? 0;
+      if (y <= 1900) return null;
+      return '${match.group(1)}-${match.group(2)}-${match.group(3)}';
+    }
+    return null;
+  }
+
+  /// Business rule: Sellable TODAY, NOT tomorrow.
+  /// Returns `true` strictly when `expiryDate < today` (date-only comparison).
+  static bool isDateExpired(String? expiryDate, {DateTime? now}) {
+    final norm = normalizeExpiryDate(expiryDate);
+    if (norm == null) return false;
+    final ref = now ?? DateTime.now();
+    final todayStr =
+        '${ref.year.toString().padLeft(4, '0')}-${ref.month.toString().padLeft(2, '0')}-${ref.day.toString().padLeft(2, '0')}';
+    return norm.compareTo(todayStr) < 0;
+  }
+
+  /// Returns `true` when `expiryDate == today` (still sellable today, expires tomorrow).
+  static bool isExpiringToday(String? expiryDate, {DateTime? now}) {
+    final norm = normalizeExpiryDate(expiryDate);
+    if (norm == null) return false;
+    final ref = now ?? DateTime.now();
+    final todayStr =
+        '${ref.year.toString().padLeft(4, '0')}-${ref.month.toString().padLeft(2, '0')}-${ref.day.toString().padLeft(2, '0')}';
+    return norm == todayStr;
+  }
+
+  /// Formats a normalized `YYYY-MM-DD` date as `24 Dec 2026`.
+  static String formatShortExpiry(String? expiryDate) {
+    final norm = normalizeExpiryDate(expiryDate);
+    if (norm == null) return 'No expiry';
+    final parts = norm.split('-');
+    if (parts.length != 3) return norm;
+    final y = parts[0];
+    final m = int.tryParse(parts[1]) ?? 0;
+    final d = int.tryParse(parts[2]) ?? 0;
+    const months = [
+      '',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    if (m < 1 || m > 12 || d < 1 || d > 31) return norm;
+    return '${d.toString().padLeft(2, '0')} ${months[m]} $y';
+  }
+
+  /// Canonical combined sellability & badge helper for UI and guards.
+  static ({
+    StockStatus status,
+    String? normalizedExpiry,
+    bool isExpired,
+    bool isExpiringToday,
+    bool isSellable,
+    String expiryLabel,
+    String statusBadgeLabel,
+  }) evaluateLot({
+    required String? stockStatus,
+    String? expiryDate,
+    DateTime? now,
+  }) {
+    final status = fromCode(stockStatus);
+    final normExp = normalizeExpiryDate(expiryDate);
+    final expired = isDateExpired(normExp, now: now);
+    final expToday = isExpiringToday(normExp, now: now);
+    final sellable = status.isSellable && !expired;
+
+    final String expiryLabel =
+        normExp != null ? formatShortExpiry(normExp) : 'No expiry';
+
+    final String statusBadgeLabel;
+    if (expired && status == StockStatus.approved) {
+      statusBadgeLabel = 'EXPIRED';
+    } else if (expired && status == StockStatus.quarantine) {
+      statusBadgeLabel = 'Q • EXPIRED';
+    } else if (expired && status == StockStatus.rejected) {
+      statusBadgeLabel = 'R • EXPIRED';
+    } else if (expToday && status == StockStatus.approved) {
+      statusBadgeLabel = 'A • Exp Today';
+    } else {
+      switch (status) {
+        case StockStatus.approved:
+          statusBadgeLabel = 'A • Sellable';
+        case StockStatus.quarantine:
+          statusBadgeLabel = 'Q • Quarantine';
+        case StockStatus.rejected:
+          statusBadgeLabel = 'R • Damaged';
+      }
+    }
+
+    return (
+      status: status,
+      normalizedExpiry: normExp,
+      isExpired: expired,
+      isExpiringToday: expToday,
+      isSellable: sellable,
+      expiryLabel: expiryLabel,
+      statusBadgeLabel: statusBadgeLabel,
+    );
   }
 
   String get shortLabel {

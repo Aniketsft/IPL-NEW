@@ -19,6 +19,7 @@ import '../../../domain/services/pricing_engine_service.dart';
 import '../../../domain/entities/pricing_result.dart';
 import '../../../domain/models/transaction_config.dart';
 import '../../../domain/models/stock_status.dart';
+import '../../widgets/stock_status_badges.dart';
 import '../../../../../core/secure_storage_service.dart';
 import '../../../../../core/services/device_info_service.dart';
 import 'package:enterprise_auth_mobile/features/logistics/presentation/widgets/industrial_numeric_keypad.dart';
@@ -86,6 +87,7 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
   String _location = '';
   String _locationType = '';
   String _stockStatus = StockStatus.codeApproved;
+  String? _expiryDate;
   double _lotTotalQty = 0.0;
   List<SalesInvoiceItemStockModel> _sellableLots = [];
   double _totalSellableStock = 0.0;
@@ -501,7 +503,9 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
     );
     _cachedReservedByLotKey = reserved;
 
-    final sellable = stocks.where((s) => StockStatus.isRawSellable(s.stockStatus)).toList();
+    final sellable = stocks
+        .where((s) => StockStatus.isRawSellable(s.stockStatus, expiryDate: s.expiryDate))
+        .toList();
     double totalSellable = 0.0;
     for (final s in sellable) {
       final key = SalesInvoiceProductRepository.lotAllocationKey(
@@ -573,6 +577,7 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
         _locationType = activeStock.locationType.isNotEmpty ? activeStock.locationType : _locationType;
       }
       _stockStatus = activeStock.stockStatus;
+      _expiryDate = activeStock.expiryDate;
       _lotTotalQty = double.parse(activeLotNet.toStringAsFixed(4));
       _itemTaxLevel = activeStock.taxLevel;
     });
@@ -872,9 +877,12 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
         ? _totalSellableStock
         : (widget.product.stockQty - totalCartQtyOfProduct);
     final previewAllocations = _computePreviewAllocations(_quantity.toDouble());
-    final parsedStockStatus = StockStatus.fromCode(_stockStatus);
-    final bool isSellableStatus = _isReturnMode || StockStatus.isRawSellable(_stockStatus);
-    final Color statusBadgeColor = parsedStockStatus.badgeColor(isDark: isDark);
+    final effectiveExpiry = _expiryDate ?? widget.product.expiryDate;
+    final stockEval = StockStatus.evaluateLot(
+      stockStatus: _stockStatus,
+      expiryDate: effectiveExpiry,
+    );
+    final bool isSellableStatus = _isReturnMode || stockEval.isSellable;
 
     final authState = context.watch<AuthBloc>().state;
     final perms = authState is Authenticated ? authState.permissions : <String>[];
@@ -992,42 +1000,69 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: statusBadgeColor.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(
-                              color: statusBadgeColor.withValues(alpha: 0.45),
+                        StockStatusStrip(
+                          stockStatus: _stockStatus,
+                          expiryDate: effectiveExpiry,
+                        ),
+                        if (stockEval.isExpiringToday && stockEval.isSellable) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: Colors.amber.withValues(alpha: isDark ? 0.14 : 0.12),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.schedule_rounded,
+                                  size: 14,
+                                  color: isDark ? Colors.amber : Colors.orange.shade800,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'Expires today (${stockEval.expiryLabel}) — sellable until end of day',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark ? Colors.amber.shade200 : Colors.orange.shade900,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                parsedStockStatus.isSellable
-                                    ? Icons.verified_outlined
-                                    : Icons.block_outlined,
-                                size: 14,
-                                color: statusBadgeColor,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                isSellableStatus
-                                    ? parsedStockStatus.shortLabel
-                                    : '${parsedStockStatus.shortLabel} • Cannot Sell',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.bold,
-                                  color: statusBadgeColor,
+                        ] else if (!isSellableStatus) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: Colors.redAccent.withValues(alpha: isDark ? 0.14 : 0.10),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.lock_outline_rounded, size: 14, color: Colors.redAccent),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    stockEval.isExpired
+                                        ? 'Expired on ${stockEval.expiryLabel} — blocked for sales'
+                                        : '${stockEval.statusBadgeLabel} — blocked for sales',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark ? Colors.red.shade200 : Colors.red.shade800,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -1079,7 +1114,10 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
                           selectedLot.warehouse,
                           selectedLot.location,
                         );
-                        final lotCartQty = StockStatus.isRawSellable(selectedStatusCode)
+                        final lotCartQty = StockStatus.isRawSellable(
+                          selectedStatusCode,
+                          expiryDate: selectedLot.expiryDate,
+                        )
                             ? (reserved[selKey] ?? 0.0)
                             : 0.0;
                         setState(() {
@@ -1089,6 +1127,7 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
                           _location = selectedLot.location;
                           _locationType = selectedLot.locationType;
                           _stockStatus = selectedLot.stockStatus;
+                          _expiryDate = selectedLot.expiryDate;
                           _lotTotalQty = selectedLot.totalQty - lotCartQty;
                           _itemTaxLevel = selectedLot.taxLevel;
                         });
@@ -1620,7 +1659,9 @@ class _AddItemDetailScreenState extends State<AddItemDetailScreen> {
                     ),
                     label: Text(
                       !isSellableStatus
-                          ? 'NON-SELLABLE STATUS (${parsedStockStatus.code})'
+                          ? (stockEval.isExpired
+                              ? 'EXPIRED — CANNOT SELL'
+                              : 'NON-SELLABLE STATUS (${stockEval.status.code})')
                           : _quantity > 0
                           ? (!isFocLocked && (_basePrice <= 0.0001 || (_priceAfterDiscount + _vatAmount) <= 0.0001)
                               ? 'CANNOT ADD (ZERO AMOUNT)'

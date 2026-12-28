@@ -179,7 +179,15 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                     LTRIM(RTRIM(COALESCE(itm.SAU_0, 'UN'))) AS SalesUnit,
                     LTRIM(RTRIM(COALESCE(NULLIF(LTRIM(RTRIM(stk.WRH_0)), ''), LTRIM(RTRIM(stk.LOC_0)), stk.STOFCY_0))) AS Warehouse,
                     LTRIM(RTRIM(COALESCE(NULLIF(LTRIM(RTRIM(stk.STA_0)), ''), 'A'))) AS StockStatus,
-                    SUM(COALESCE(stk.QTYSTU_0, 0)) AS StockQty
+                    SUM(COALESCE(stk.QTYSTU_0, 0)) AS StockQty,
+                    CASE
+                        WHEN sl.SHLDAT_0 IS NULL OR sl.SHLDAT_0 <= '1900-01-01' THEN NULL
+                        ELSE CAST(sl.SHLDAT_0 AS DATE)
+                    END AS ExpiryDate,
+                    CAST(CASE
+                        WHEN sl.SHLDAT_0 IS NOT NULL AND sl.SHLDAT_0 > '1900-01-01' AND CAST(sl.SHLDAT_0 AS DATE) < CAST(GETDATE() AS DATE) THEN 1
+                        ELSE 0
+                    END AS BIT) AS IsExpired
                 FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.ITMMASTER itm WITH (NOLOCK)
                 INNER JOIN {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.STOCK stk WITH (NOLOCK)
                     ON itm.ITMREF_0 = stk.ITMREF_0
@@ -187,20 +195,27 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                 LEFT JOIN {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.ZLOCWRH zlw WITH (NOLOCK)
                     ON stk.STOFCY_0 = zlw.WAREHOUSE_0 AND stk.LOC_0 = zlw.LOCATION_0
                 LEFT JOIN {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.STOLOT sl WITH (NOLOCK)
-                    ON stk.ITMREF_0 = sl.ITMREF_0 AND stk.LOT_0 = sl.LOT_0
+                    ON LTRIM(RTRIM(stk.ITMREF_0)) = LTRIM(RTRIM(sl.ITMREF_0)) AND LTRIM(RTRIM(stk.LOT_0)) = LTRIM(RTRIM(sl.LOT_0))
                 WHERE 
                     itm.ITMSTA_0 = 1
                     AND LTRIM(RTRIM(stk.STOFCY_0)) = @SiteCode
                     AND (@LorryCode = '' OR LTRIM(RTRIM(stk.WRH_0)) = @LorryCode OR LTRIM(RTRIM(stk.LOC_0)) = @LorryCode)
                     AND stk.QTYSTU_0 > 0
-                    AND (LEFT(LTRIM(RTRIM(COALESCE(stk.STA_0, 'A'))), 1) IN ('Q', 'R') OR sl.SHLDAT_0 IS NULL OR sl.SHLDAT_0 >= CAST(GETDATE() AS DATE))
                     AND LTRIM(RTRIM(COALESCE(zlw.LOCTYPNAM_0, ''))) NOT IN ('IPL Spare Parts', 'IPL Hatchery', 'IPL Packaging Materials', 'IPL Diesel')
                 GROUP BY 
                     LTRIM(RTRIM(itm.ITMREF_0)),
                     LTRIM(RTRIM(COALESCE(itm.ITMDES1_0, itm.ZFULLDES_0, ''))),
                     LTRIM(RTRIM(COALESCE(itm.SAU_0, 'UN'))),
                     COALESCE(NULLIF(LTRIM(RTRIM(stk.WRH_0)), ''), LTRIM(RTRIM(stk.LOC_0)), stk.STOFCY_0),
-                    COALESCE(NULLIF(LTRIM(RTRIM(stk.STA_0)), ''), 'A');";
+                    COALESCE(NULLIF(LTRIM(RTRIM(stk.STA_0)), ''), 'A'),
+                    CASE
+                        WHEN sl.SHLDAT_0 IS NULL OR sl.SHLDAT_0 <= '1900-01-01' THEN NULL
+                        ELSE CAST(sl.SHLDAT_0 AS DATE)
+                    END,
+                    CASE
+                        WHEN sl.SHLDAT_0 IS NOT NULL AND sl.SHLDAT_0 > '1900-01-01' AND CAST(sl.SHLDAT_0 AS DATE) < CAST(GETDATE() AS DATE) THEN 1
+                        ELSE 0
+                    END;";
 
             return await db.QueryAsync<SalesInvoiceProductDto>(sql, new { SiteCode = cleanSite, LorryCode = cleanLorry });
         }
@@ -225,7 +240,15 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                     LTRIM(RTRIM(COALESCE(itm.SAU_0, 'UN'))) AS SalesUnit,
                     LTRIM(RTRIM(COALESCE(itm.EANCOD_0, ''))) AS Barcode,
                     LTRIM(RTRIM(stk.STOFCY_0)) AS SiteCode,
-                    LTRIM(RTRIM(COALESCE(NULLIF(LTRIM(RTRIM(stk.STA_0)), ''), 'A'))) AS StockStatus
+                    LTRIM(RTRIM(COALESCE(NULLIF(LTRIM(RTRIM(stk.STA_0)), ''), 'A'))) AS StockStatus,
+                    CASE
+                        WHEN sl.SHLDAT_0 IS NULL OR sl.SHLDAT_0 <= '1900-01-01' THEN NULL
+                        ELSE CAST(sl.SHLDAT_0 AS DATE)
+                    END AS ExpiryDate,
+                    CAST(CASE
+                        WHEN sl.SHLDAT_0 IS NOT NULL AND sl.SHLDAT_0 > '1900-01-01' AND CAST(sl.SHLDAT_0 AS DATE) < CAST(GETDATE() AS DATE) THEN 1
+                        ELSE 0
+                    END AS BIT) AS IsExpired
                 FROM {_syncSettings.X3DatabaseName}.{schema}.STOCK stk WITH (NOLOCK)
                 INNER JOIN {_syncSettings.X3DatabaseName}.{schema}.ITMMASTER itm WITH (NOLOCK)
                     ON stk.ITMREF_0 = itm.ITMREF_0 AND itm.ITMSTA_0 = 1
@@ -242,11 +265,10 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                    AND atra.LANGUE_0 = 'BRI'
                    AND atra.ZONE_0 = 'TYPDESAXX'
                 LEFT JOIN {_syncSettings.X3DatabaseName}.{schema}.STOLOT sl WITH (NOLOCK)
-                    ON stk.ITMREF_0 = sl.ITMREF_0 AND stk.LOT_0 = sl.LOT_0
+                    ON LTRIM(RTRIM(stk.ITMREF_0)) = LTRIM(RTRIM(sl.ITMREF_0)) AND LTRIM(RTRIM(stk.LOT_0)) = LTRIM(RTRIM(sl.LOT_0))
                 WHERE LTRIM(RTRIM(stk.STOFCY_0)) = @SiteCode
                   AND LEFT(LTRIM(RTRIM(COALESCE(stk.STA_0, ''))), 1) IN ('A', 'Q', 'R')
                   AND stk.QTYSTU_0 > 0
-                  AND (LEFT(LTRIM(RTRIM(COALESCE(stk.STA_0, 'A'))), 1) IN ('Q', 'R') OR sl.SHLDAT_0 IS NULL OR sl.SHLDAT_0 >= CAST(GETDATE() AS DATE))
                   AND LTRIM(RTRIM(COALESCE(zlw.LOCTYPNAM_0, ''))) NOT IN ('IPL Spare Parts', 'IPL Hatchery', 'IPL Packaging Materials', 'IPL Diesel')
                 GROUP BY 
                     stk.STOFCY_0,
@@ -255,7 +277,15 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                     stk.LOC_0,
                     COALESCE(NULLIF(LTRIM(RTRIM(atra.TEXTE_0)), ''), NULLIF(LTRIM(RTRIM(zlw.LOCTYPNAM_0)), ''), ''),
                     itm.ITMREF_0, COALESCE(itm.ITMDES1_0, itm.ZFULLDES_0, ''), stk.LOT_0, itm.VACITM_0, itm.CCE_0, itm.SAU_0, itm.EANCOD_0,
-                    COALESCE(NULLIF(LTRIM(RTRIM(stk.STA_0)), ''), 'A')
+                    COALESCE(NULLIF(LTRIM(RTRIM(stk.STA_0)), ''), 'A'),
+                    CASE
+                        WHEN sl.SHLDAT_0 IS NULL OR sl.SHLDAT_0 <= '1900-01-01' THEN NULL
+                        ELSE CAST(sl.SHLDAT_0 AS DATE)
+                    END,
+                    CASE
+                        WHEN sl.SHLDAT_0 IS NOT NULL AND sl.SHLDAT_0 > '1900-01-01' AND CAST(sl.SHLDAT_0 AS DATE) < CAST(GETDATE() AS DATE) THEN 1
+                        ELSE 0
+                    END
                 ORDER BY 
                     stk.STOFCY_0, itm.ITMREF_0, stk.LOT_0, COALESCE(NULLIF(LTRIM(RTRIM(stk.STA_0)), ''), 'A')";
 
@@ -450,9 +480,10 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                 -- Step 1: Pre-filter invoices and lines by site, date and type into a scoped temp table
                 SELECT 
                     H.CPY_0, D.SALFCY_0, H.NUM_0, H.INVTYP_0, D.BPCINV_0,
-                    D.INVDAT_0, D.CREUSR_0, D.SOHNUM_0, D.SDHNUM_0, D.SIDLIN_0,
+                    D.INVDAT_0, D.CREUSR_0, D.SOHNUM_0, D.SDHNUM_0, D.SDDLIN_0, D.SIDLIN_0,
                     D.ITMREF_0, D.ITMDES_0, D.QTY_0, D.SAU_0, D.GROPRI_0,
-                    D.NETPRI_0, D.AMTNOTLIN_0, D.AMTATILIN_0, D.DISCRGVAL1_0, D.DISCRGVAL2_0
+                    D.NETPRI_0, D.AMTNOTLIN_0, D.AMTATILIN_0, D.DISCRGVAL1_0, D.DISCRGVAL2_0,
+                    LTRIM(RTRIM(COALESCE(D.STOFCY_0, D.SALFCY_0, ''))) AS STOFCY_0
                 INTO #TargetLines
                 FROM {dbName}.{schema}.SINVOICED D WITH (NOLOCK)
                 INNER JOIN {dbName}.{schema}.SINVOICE H WITH (NOLOCK) ON D.NUM_0 = H.NUM_0
@@ -463,9 +494,44 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                 CREATE CLUSTERED INDEX IX_Target_Doc ON #TargetLines (NUM_0, SIDLIN_0);
                 CREATE NONCLUSTERED INDEX IX_Target_Keys ON #TargetLines (SOHNUM_0, SDHNUM_0);
 
-                -- Step 2: Scope order and delivery keys
+                -- Step 2: Scope order, delivery, and invoice keys
                 SELECT DISTINCT SOHNUM_0 AS KeyVal INTO #OrderKeys FROM #TargetLines WHERE SOHNUM_0 IS NOT NULL AND SOHNUM_0 <> '';
                 SELECT DISTINCT SDHNUM_0 AS KeyVal INTO #DlvKeys FROM #TargetLines WHERE SDHNUM_0 IS NOT NULL AND SDHNUM_0 <> '';
+                SELECT DISTINCT NUM_0 AS KeyVal INTO #InvKeys FROM #TargetLines WHERE NUM_0 IS NOT NULL AND NUM_0 <> '';
+
+                -- Step 2b: Resolve distinct shipped lot numbers & warehouse from STOJOU (no row duplication on multi-lot splits)
+                SELECT DISTINCT
+                    LTRIM(RTRIM(sj.VCRNUM_0)) AS VcrNum,
+                    LTRIM(RTRIM(sj.ITMREF_0)) AS ItmRef,
+                    sj.VCRLIN_0 AS VcrLin,
+                    LTRIM(RTRIM(COALESCE(sj.LOT_0, ''))) AS LotNum,
+                    LTRIM(RTRIM(COALESCE(NULLIF(sj.WRH_0, ''), sj.LOC_0, ''))) AS WhsCode
+                INTO #LotRaw
+                FROM {dbName}.{schema}.STOJOU sj WITH (NOLOCK)
+                WHERE (
+                        sj.VCRNUM_0 IN (SELECT KeyVal FROM #DlvKeys)
+                     OR sj.VCRNUM_0 IN (SELECT KeyVal FROM #InvKeys)
+                      )
+                  AND COALESCE(sj.LOT_0, '') <> '';
+
+                SELECT
+                    VcrNum,
+                    ItmRef,
+                    VcrLin,
+                    STRING_AGG(LotNum, ', ') WITHIN GROUP (ORDER BY LotNum) AS LotNumber,
+                    MAX(WhsCode) AS Warehouse
+                INTO #LotMapLine
+                FROM (SELECT DISTINCT VcrNum, ItmRef, VcrLin, LotNum, WhsCode FROM #LotRaw) x
+                GROUP BY VcrNum, ItmRef, VcrLin;
+
+                SELECT
+                    VcrNum,
+                    ItmRef,
+                    STRING_AGG(LotNum, ', ') WITHIN GROUP (ORDER BY LotNum) AS LotNumber,
+                    MAX(WhsCode) AS Warehouse
+                INTO #LotMapDoc
+                FROM (SELECT DISTINCT VcrNum, ItmRef, LotNum, WhsCode FROM #LotRaw) y
+                GROUP BY VcrNum, ItmRef;
 
                 -- Step 3: Match customer details only for the targeted orders and deliveries
                 SELECT LTRIM(RTRIM(z.SONO_0)) AS MapKey, LTRIM(RTRIM(z.ORISOCUST_0)) AS ORISOCUST_0, LTRIM(RTRIM(z.ORISOCUSTNAM_0)) AS ORISOCUSTNAM_0
@@ -524,11 +590,40 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                     t.AMTNOTLIN_0                                     AS LineAmountNotTax,
                     t.AMTATILIN_0                                     AS LineAmountIncTax,
                     t.DISCRGVAL1_0                                    AS DiscountValue1,
-                    t.DISCRGVAL2_0                                    AS DiscountValue2
+                    t.DISCRGVAL2_0                                    AS DiscountValue2,
+                    COALESCE(
+                        NULLIF(lm_dlv_lin.LotNumber, ''),
+                        NULLIF(lm_inv_lin.LotNumber, ''),
+                        NULLIF(lm_dlv_doc.LotNumber, ''),
+                        NULLIF(lm_inv_doc.LotNumber, ''),
+                        ''
+                    ) COLLATE DATABASE_DEFAULT                        AS LotNumber,
+                    COALESCE(
+                        NULLIF(lm_dlv_lin.Warehouse, ''),
+                        NULLIF(lm_inv_lin.Warehouse, ''),
+                        NULLIF(lm_dlv_doc.Warehouse, ''),
+                        NULLIF(lm_inv_doc.Warehouse, ''),
+                        t.STOFCY_0,
+                        ''
+                    ) COLLATE DATABASE_DEFAULT                        AS Warehouse
                 FROM #TargetLines t
                 LEFT JOIN #CustMapSO m_so ON t.SOHNUM_0 = m_so.MapKey
                 LEFT JOIN #CustMapDLV m_dlv ON t.SDHNUM_0 = m_dlv.MapKey
                 LEFT JOIN #CustMaster c ON c.BPCNUM_0 = COALESCE(NULLIF(m_so.ORISOCUST_0, ''), NULLIF(m_dlv.ORISOCUST_0, ''), t.BPCINV_0)
+                LEFT JOIN #LotMapLine lm_dlv_lin
+                    ON LTRIM(RTRIM(t.SDHNUM_0)) = lm_dlv_lin.VcrNum
+                   AND LTRIM(RTRIM(t.ITMREF_0)) = lm_dlv_lin.ItmRef
+                   AND t.SDDLIN_0 = lm_dlv_lin.VcrLin
+                LEFT JOIN #LotMapLine lm_inv_lin
+                    ON LTRIM(RTRIM(t.NUM_0)) = lm_inv_lin.VcrNum
+                   AND LTRIM(RTRIM(t.ITMREF_0)) = lm_inv_lin.ItmRef
+                   AND t.SIDLIN_0 = lm_inv_lin.VcrLin
+                LEFT JOIN #LotMapDoc lm_dlv_doc
+                    ON LTRIM(RTRIM(t.SDHNUM_0)) = lm_dlv_doc.VcrNum
+                   AND LTRIM(RTRIM(t.ITMREF_0)) = lm_dlv_doc.ItmRef
+                LEFT JOIN #LotMapDoc lm_inv_doc
+                    ON LTRIM(RTRIM(t.NUM_0)) = lm_inv_doc.VcrNum
+                   AND LTRIM(RTRIM(t.ITMREF_0)) = lm_inv_doc.ItmRef
                 WHERE (@CustomerCode = '' 
                        OR COALESCE(NULLIF(m_so.ORISOCUST_0, ''), NULLIF(m_dlv.ORISOCUST_0, ''), t.BPCINV_0) = @CustomerCode
                        OR LTRIM(RTRIM(t.BPCINV_0)) = @CustomerCode)
@@ -537,6 +632,10 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                 DROP TABLE #TargetLines;
                 DROP TABLE #OrderKeys;
                 DROP TABLE #DlvKeys;
+                DROP TABLE #InvKeys;
+                DROP TABLE #LotRaw;
+                DROP TABLE #LotMapLine;
+                DROP TABLE #LotMapDoc;
                 DROP TABLE #CustMapSO;
                 DROP TABLE #CustMapDLV;
                 DROP TABLE #TargetCusts;
@@ -590,7 +689,9 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                     LineAmountNotTax = r.LineAmountNotTax,
                     LineAmountIncTax = r.LineAmountIncTax,
                     DiscountValue1 = r.DiscountValue1,
-                    DiscountValue2 = r.DiscountValue2
+                    DiscountValue2 = r.DiscountValue2,
+                    LotNumber = r.LotNumber ?? string.Empty,
+                    Warehouse = r.Warehouse ?? string.Empty
                 });
             }
 
@@ -817,13 +918,19 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
             string sql = $@"
                 SELECT 
                     CONCAT(
+                        CONVERT(VARCHAR(10), CAST(GETDATE() AS DATE), 120),
+                        '_',
                         COALESCE(CONVERT(VARCHAR(30), MAX(stk.UPDDAT_0), 126), '1970-01-01'),
                         '_',
                         COALESCE(SUM(stk.QTYSTU_0), 0),
                         '_',
-                        COUNT(*)
+                        COUNT(*),
+                        '_',
+                        SUM(CASE WHEN sl.SHLDAT_0 IS NOT NULL AND sl.SHLDAT_0 > '1900-01-01' AND CAST(sl.SHLDAT_0 AS DATE) < CAST(GETDATE() AS DATE) THEN 1 ELSE 0 END)
                     )
                 FROM {_syncSettings.X3DatabaseName}.{schema}.STOCK stk WITH (NOLOCK)
+                LEFT JOIN {_syncSettings.X3DatabaseName}.{schema}.STOLOT sl WITH (NOLOCK)
+                    ON LTRIM(RTRIM(stk.ITMREF_0)) = LTRIM(RTRIM(sl.ITMREF_0)) AND LTRIM(RTRIM(stk.LOT_0)) = LTRIM(RTRIM(sl.LOT_0))
                 WHERE (@SiteCode = '' OR @SiteCode = 'ALL' OR LTRIM(RTRIM(stk.STOFCY_0)) = @SiteCode)
                   AND LEFT(LTRIM(RTRIM(COALESCE(stk.STA_0, ''))), 1) IN ('A', 'Q', 'R')
                   AND stk.QTYSTU_0 > 0;
@@ -917,13 +1024,13 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                         ISNULL(SUM(s.QTYSTU_0), 0)                      AS LiveAvailableStock
                     FROM {_syncSettings.X3DatabaseName}.{schema}.STOCK s WITH (NOLOCK)
                     LEFT JOIN {_syncSettings.X3DatabaseName}.{schema}.STOLOT sl WITH (NOLOCK)
-                        ON s.ITMREF_0 = sl.ITMREF_0 AND s.LOT_0 = sl.LOT_0
+                        ON LTRIM(RTRIM(s.ITMREF_0)) = LTRIM(RTRIM(sl.ITMREF_0)) AND LTRIM(RTRIM(s.LOT_0)) = LTRIM(RTRIM(sl.LOT_0))
                     WHERE LTRIM(RTRIM(s.ITMREF_0)) = @ProductCode
                       AND LTRIM(RTRIM(s.STOFCY_0)) = @SiteCode
                       AND (LTRIM(RTRIM(s.WRH_0)) = @LorryCode OR LTRIM(RTRIM(s.LOC_0)) = @LorryCode)
                       AND LEFT(LTRIM(RTRIM(COALESCE(s.STA_0, ''))), 1) = 'A'
                       AND s.QTYSTU_0 > 0
-                      AND (sl.SHLDAT_0 IS NULL OR sl.SHLDAT_0 >= CAST(GETDATE() AS DATE));
+                      AND (sl.SHLDAT_0 IS NULL OR sl.SHLDAT_0 <= '1900-01-01' OR CAST(sl.SHLDAT_0 AS DATE) >= CAST(GETDATE() AS DATE));
                 ";
 
                 var lorryResult = await db.QueryFirstOrDefaultAsync<ProductLiveStockDto>(lorrySql, new
@@ -953,7 +1060,10 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                 FROM {_syncSettings.X3DatabaseName}.{schema}.ITMMVT m WITH (NOLOCK)
                 LEFT JOIN {_syncSettings.X3DatabaseName}.{schema}.STOCK s WITH (NOLOCK)
                     ON m.ITMREF_0 = s.ITMREF_0 AND m.STOFCY_0 = s.STOFCY_0 AND LEFT(LTRIM(RTRIM(COALESCE(s.STA_0, ''))), 1) = 'A' AND s.QTYSTU_0 > 0
+                LEFT JOIN {_syncSettings.X3DatabaseName}.{schema}.STOLOT sl WITH (NOLOCK)
+                    ON LTRIM(RTRIM(s.ITMREF_0)) = LTRIM(RTRIM(sl.ITMREF_0)) AND LTRIM(RTRIM(s.LOT_0)) = LTRIM(RTRIM(sl.LOT_0))
                 WHERE m.ITMREF_0 = @ProductCode AND LTRIM(RTRIM(m.STOFCY_0)) = @SiteCode
+                  AND (s.ITMREF_0 IS NULL OR sl.SHLDAT_0 IS NULL OR sl.SHLDAT_0 <= '1900-01-01' OR CAST(sl.SHLDAT_0 AS DATE) >= CAST(GETDATE() AS DATE))
                 GROUP BY m.ITMREF_0;
             ";
             var result = await db.QueryFirstOrDefaultAsync<ProductLiveStockDto>(sql, new 

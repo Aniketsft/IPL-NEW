@@ -18,6 +18,7 @@ namespace EnterpriseAuth.Api.Core.Application.DTOs
     public class OpenInvoicePaymentSyncDto
     {
         public string PaymentId { get; set; } = string.Empty;
+        public string? ReceiptRef { get; set; }
         public string DocumentNo { get; set; } = string.Empty;
         public string CustomerNo { get; set; } = string.Empty;
         public decimal Amount { get; set; }

@@ -23,6 +23,8 @@ class DeviceInfoService {
   String? _hepApiKey;
   String? _ebsCounterNo;
   bool _isLicensed = true;
+  bool _isFiscalisationEnabled = true;
+  Map<String, bool> _devicePermissions = {};
   String _licenseStatus = 'VALID';
   bool _isLocked = true;
 
@@ -57,6 +59,10 @@ class DeviceInfoService {
   String? get hepApiKey => _hepApiKey;
   String get ebsCounterNo => (_ebsCounterNo != null && _ebsCounterNo!.trim().isNotEmpty) ? _ebsCounterNo!.trim() : '1';
   bool get isLicensed => _isLicensed;
+  bool get isFiscalisationEnabled => _isFiscalisationEnabled;
+  Map<String, bool> get devicePermissions => Map.unmodifiable(_devicePermissions);
+  bool hasDevicePermission(String key, {bool defaultValue = false}) =>
+      _devicePermissions[key.trim().toLowerCase()] ?? defaultValue;
   String get licenseStatus => _licenseStatus;
   bool get isLocked => _isLocked;
 
@@ -132,8 +138,15 @@ class DeviceInfoService {
       _hepApiKey = prefs.getString('device_hep_api_key');
       _ebsCounterNo = prefs.getString('device_ebs_counter_no');
       _isLicensed = prefs.getBool('device_is_licensed') ?? true;
+      _isFiscalisationEnabled = prefs.getBool('device_is_fiscalisation_enabled') ?? true;
       _licenseStatus = prefs.getString('device_license_status') ?? 'VALID';
       _isLocked = prefs.getBool('device_is_locked') ?? true;
+      final savedPerms = prefs.getStringList('device_permissions_kv') ?? const [];
+      _devicePermissions = {
+        for (final entry in savedPerms)
+          if (entry.contains('='))
+            entry.split('=')[0].trim().toLowerCase(): entry.split('=')[1].trim() == '1',
+      };
     } catch (e) {
       debugPrint('DeviceInfoService: Failed to load cached device identity: $e');
     }
@@ -150,6 +163,8 @@ class DeviceInfoService {
     String? hepApiKey,
     String? ebsCounterNo,
     bool? isLicensed,
+    bool? isFiscalisationEnabled,
+    Map<String, bool>? permissions,
     String? licenseStatus,
     bool? isLocked,
   }) async {
@@ -167,6 +182,12 @@ class DeviceInfoService {
     if (hepApiKey != null) _hepApiKey = hepApiKey;
     if (ebsCounterNo != null && ebsCounterNo.trim().isNotEmpty) _ebsCounterNo = ebsCounterNo.trim();
     if (isLicensed != null) _isLicensed = isLicensed;
+    if (isFiscalisationEnabled != null) _isFiscalisationEnabled = isFiscalisationEnabled;
+    if (permissions != null) {
+      _devicePermissions = {
+        for (final e in permissions.entries) e.key.trim().toLowerCase(): e.value,
+      };
+    }
     if (licenseStatus != null) _licenseStatus = licenseStatus;
     if (isLocked != null) _isLocked = isLocked;
 
@@ -187,8 +208,32 @@ class DeviceInfoService {
     if (hepApiKey != null) await prefs.setString('device_hep_api_key', hepApiKey);
     if (ebsCounterNo != null && ebsCounterNo.trim().isNotEmpty) await prefs.setString('device_ebs_counter_no', ebsCounterNo.trim());
     if (isLicensed != null) await prefs.setBool('device_is_licensed', isLicensed);
+    if (isFiscalisationEnabled != null) await prefs.setBool('device_is_fiscalisation_enabled', isFiscalisationEnabled);
+    if (permissions != null) {
+      await prefs.setStringList(
+        'device_permissions_kv',
+        _devicePermissions.entries.map((e) => '${e.key}=${e.value ? '1' : '0'}').toList(),
+      );
+    }
     if (licenseStatus != null) await prefs.setString('device_license_status', licenseStatus);
     if (isLocked != null) await prefs.setBool('device_is_locked', isLocked);
+  }
+
+  Future<void> setFiscalisationEnabled(bool enabled) async {
+    _isFiscalisationEnabled = enabled;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('device_is_fiscalisation_enabled', enabled);
+  }
+
+  Future<void> setDevicePermissions(Map<String, bool> permissions) async {
+    _devicePermissions = {
+      for (final e in permissions.entries) e.key.trim().toLowerCase(): e.value,
+    };
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      'device_permissions_kv',
+      _devicePermissions.entries.map((e) => '${e.key}=${e.value ? '1' : '0'}').toList(),
+    );
   }
 
   Future<void> setAssignedLocation({

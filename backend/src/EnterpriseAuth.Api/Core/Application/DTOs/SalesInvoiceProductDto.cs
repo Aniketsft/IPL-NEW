@@ -10,5 +10,7 @@ namespace EnterpriseAuth.Api.Core.Application.DTOs
         public string Warehouse { get; set; } = string.Empty;
         public string SalesUnit { get; set; } = string.Empty;
         public string StockStatus { get; set; } = "A";
+        public DateTime? ExpiryDate { get; set; }
+        public bool IsExpired { get; set; }
     }
 }

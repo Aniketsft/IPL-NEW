@@ -49,9 +49,10 @@ class NetworkService {
       ),
     );
 
-    // 1. Local dev self-signed cert acceptance (STRICTLY kDebugMode & configured dev host only).
+    // 1. Local dev self-signed cert acceptance (debug mode, or profile mode with
+    // explicit --dart-define=ALLOW_DEV_CERTS=true, & configured dev host only).
     // In release builds, system CA TLS 1.2/1.3 verification is strictly enforced.
-    if (kDebugMode && !kIsWeb) {
+    if (ApiConfig.shouldAllowDevCerts) {
       (dio.httpClientAdapter as IOHttpClientAdapter).createHttpClient = () {
         final client = HttpClient();
         client.badCertificateCallback =

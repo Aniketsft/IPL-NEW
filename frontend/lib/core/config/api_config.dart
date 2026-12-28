@@ -17,7 +17,7 @@ class ApiConfig {
 
   /// Default local PC IP address for development testing (HTTPS on port 7176).
   /// Update this value or pass --dart-define=API_HOST=... for production internal domain.
-  static const String serverIp = '192.168.1.68';
+  static const String serverIp = '192.168.1.74';
 
   //'192.168.100.13';
   // 192.168.1.62 sft
@@ -45,8 +45,20 @@ class ApiConfig {
   static String get activePort =>
       _envPort.trim().isNotEmpty ? _envPort.trim() : serverPort.trim();
 
+  /// Explicit opt-in flag allowing self-signed local ASP.NET Core dev certs
+  /// in profile mode ONLY:
+  ///   flutter run --profile --dart-define=ALLOW_DEV_CERTS=true
+  /// Release builds ALWAYS ignore this flag and enforce full CA TLS verification.
+  static const bool _allowDevCertsInProfile =
+      bool.fromEnvironment('ALLOW_DEV_CERTS', defaultValue: false);
+
+  /// Whether local self-signed dev certificates may be trusted for [isAllowedDevHost].
+  /// Always false on web and in release builds.
+  static bool get shouldAllowDevCerts =>
+      !kIsWeb && (kDebugMode || (kProfileMode && _allowDevCertsInProfile));
+
   /// Hosts allowed to use a local self-signed ASP.NET Core dev certificate
-  /// strictly when running in debug mode ([kDebugMode] == true).
+  /// when [shouldAllowDevCerts] is true (debug mode, or opt-in profile mode).
   /// In release builds, this is never used and full CA TLS validation is enforced.
   static bool isAllowedDevHost(String host) {
     final normalized = host.trim().toLowerCase();

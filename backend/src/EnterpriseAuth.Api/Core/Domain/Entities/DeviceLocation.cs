@@ -57,6 +57,9 @@ namespace EnterpriseAuth.Api.Core.Domain.Entities
         [Column("IsLicensed")]
         public bool IsLicensed { get; set; } = true;
 
+        [Column("IsFiscalisationEnabled")]
+        public bool IsFiscalisationEnabled { get; set; } = true;
+
         [Required]
         [MaxLength(30)]
         [Column("LicenseStatus")]

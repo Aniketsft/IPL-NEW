@@ -67,8 +67,10 @@ class _DevHttpOverrides extends HttpOverrides {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Allow local PC self-signed HTTPS certificate strictly in debug mode
-  if (kDebugMode && !kIsWeb) {
+  // Allow local PC self-signed HTTPS certificate in debug mode, or in profile mode
+  // when explicitly opted in via --dart-define=ALLOW_DEV_CERTS=true.
+  // Never enabled in release builds.
+  if (ApiConfig.shouldAllowDevCerts) {
     HttpOverrides.global = _DevHttpOverrides();
   }
 

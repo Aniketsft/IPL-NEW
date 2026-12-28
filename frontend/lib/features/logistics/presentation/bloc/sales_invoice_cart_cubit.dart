@@ -199,9 +199,21 @@ List<ConsolidatedCartGroup> consolidateCartItemsForDisplay(List<CartItem> items)
       effectiveFlat = sumDisc;
     }
 
+    final distinctLots = <String>[];
+    for (final e in entries) {
+      final rawLot = e.item.lotNumber.trim();
+      if (rawLot.isEmpty) continue;
+      for (final part in rawLot.split(',')) {
+        final clean = part.trim();
+        if (clean.isNotEmpty && !distinctLots.contains(clean)) {
+          distinctLots.add(clean);
+        }
+      }
+    }
+
     final display = first.copyWith(
       quantity: sumQty,
-      lotNumber: '',
+      lotNumber: distinctLots.join(', '),
       discountPercent: effectivePct,
       discountAmountFlat: effectiveFlat,
     );

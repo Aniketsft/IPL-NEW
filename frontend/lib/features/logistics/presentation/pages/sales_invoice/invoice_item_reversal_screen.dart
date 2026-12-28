@@ -163,7 +163,19 @@ class _InvoiceItemReversalScreenState extends State<InvoiceItemReversalScreen> {
         if (qty > 0.0001 && (qty - remaining) <= 0.0001) {
           final basePrice = (line['basePrice'] as num?)?.toDouble() ?? 0.0;
           final vatRate = (line['vatRatePercent'] as num?)?.toDouble() ?? 0.0;
-          total += (basePrice * qty) * (1.0 + (vatRate / 100.0));
+          final ratio = originalQty > 0.0001 ? (qty / originalQty) : 1.0;
+          final isHistoricX3 = (line['pricingSource']?.toString() ?? '') == 'X3_HISTORIC';
+          final flatDisc = isHistoricX3
+              ? 0.0
+              : (((line['discountAmountFlat'] ?? line['discountAmount']) as num?)?.toDouble() ?? 0.0);
+          final discPct = isHistoricX3
+              ? 0.0
+              : ((line['discountPercent'] as num?)?.toDouble() ?? 0.0);
+          final proratedDisc = flatDisc > 0.0001
+              ? flatDisc * ratio
+              : (basePrice * qty) * (discPct / 100.0);
+          final netLine = ((basePrice * qty) - proratedDisc).clamp(0.0, double.infinity);
+          total += netLine * (1.0 + (vatRate / 100.0));
         }
       }
     }
@@ -658,6 +670,18 @@ class _InvoiceItemReversalScreenState extends State<InvoiceItemReversalScreen> {
             ? line['warehouse'] as String
             : userSiteCode;
 
+        final rawPricingSource = (line['pricingSource']?.toString() ?? '').trim();
+        final isHistoricX3 = rawPricingSource == 'X3_HISTORIC';
+        final ratio = origQty > 0.0001 ? (returnQty / origQty) : 1.0;
+        final origFlatDisc = ((line['discountAmountFlat'] ?? line['discountAmount']) as num?)?.toDouble() ?? 0.0;
+        final origDiscPct = (line['discountPercent'] as num?)?.toDouble() ?? 0.0;
+        final preservedFlatDisc = isHistoricX3 ? 0.0 : double.parse((origFlatDisc * ratio).toStringAsFixed(4));
+        final preservedDiscPct = isHistoricX3 ? 0.0 : origDiscPct;
+        final resolvedPricingSource = rawPricingSource.isNotEmpty ? rawPricingSource : 'INVOICE_ORIGIN';
+        final resolvedPriceListCode = (line['priceListCode']?.toString() ?? '').trim().isNotEmpty
+            ? line['priceListCode'].toString().trim()
+            : (isHistoricX3 ? 'X3_INVOICE' : 'LOCAL_INVOICE');
+
         bloc.add(
           AddCartItem(
             CartItem(
@@ -676,12 +700,12 @@ class _InvoiceItemReversalScreenState extends State<InvoiceItemReversalScreen> {
                   : 'RETURN',
               quantity: returnQty,
               basePrice: effectivePrice,
-              discountAmountFlat: 0.0,
-              discountPercent: 0.0,
+              discountAmountFlat: preservedFlatDisc,
+              discountPercent: preservedDiscPct,
               taxRule: taxRule,
               vatRatePercent: vatRate,
-              pricingSource: 'X3_HISTORIC',
-              priceListCode: 'X3_INVOICE',
+              pricingSource: resolvedPricingSource,
+              priceListCode: resolvedPriceListCode,
               location: (line['location'] ?? '').toString(),
               stockStatus: condition.stockStatus,
               warehouse: warehouse,
@@ -987,6 +1011,61 @@ class _InvoiceItemReversalScreenState extends State<InvoiceItemReversalScreen> {
                                                 Text(
                                                   'SKU: ${line['sku'] ?? ''} | Unit: ${line['salesUnit'] ?? 'EA'} • ${currencyFormat.format(basePrice)}${vatRate > 0 ? " (+${vatRate.toInt()}% VAT)" : ""}',
                                                   style: const TextStyle(fontSize: 12, color: Colors.grey),
+                                                ),
+                                                Builder(
+                                                  builder: (_) {
+                                                    final lotStr = (line['lotNumber'] ?? '').toString().trim();
+                                                    final whsStr = (line['warehouse'] ?? '').toString().trim();
+                                                    if (lotStr.isEmpty) return const SizedBox.shrink();
+                                                    final isDarkCard = theme.brightness == Brightness.dark;
+                                                    return Padding(
+                                                      padding: const EdgeInsets.only(top: 5),
+                                                      child: Row(
+                                                        mainAxisSize: MainAxisSize.min,
+                                                        children: [
+                                                          Container(
+                                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                            decoration: BoxDecoration(
+                                                              color: (isDarkCard ? Colors.white : Colors.blueGrey)
+                                                                  .withValues(alpha: isDarkCard ? 0.08 : 0.09),
+                                                              borderRadius: BorderRadius.circular(4),
+                                                            ),
+                                                            child: Row(
+                                                              mainAxisSize: MainAxisSize.min,
+                                                              children: [
+                                                                Icon(
+                                                                  Icons.inventory_2_outlined,
+                                                                  size: 11,
+                                                                  color: isDarkCard ? Colors.grey[400] : Colors.blueGrey[600],
+                                                                ),
+                                                                const SizedBox(width: 4),
+                                                                Text(
+                                                                  'LOT $lotStr',
+                                                                  style: TextStyle(
+                                                                    fontSize: 10.5,
+                                                                    fontWeight: FontWeight.w600,
+                                                                    color: isDarkCard ? Colors.grey[300] : Colors.blueGrey[700],
+                                                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                                                  ),
+                                                                ),
+                                                              ],
+                                                            ),
+                                                          ),
+                                                          if (whsStr.isNotEmpty) ...[
+                                                            const SizedBox(width: 6),
+                                                            Text(
+                                                              whsStr,
+                                                              style: TextStyle(
+                                                                fontSize: 10.5,
+                                                                fontWeight: FontWeight.w500,
+                                                                color: isDarkCard ? Colors.grey[500] : Colors.grey[600],
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ],
+                                                      ),
+                                                    );
+                                                  },
                                                 ),
                                               ],
                                             ),

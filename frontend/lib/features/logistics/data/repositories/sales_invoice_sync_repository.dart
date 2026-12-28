@@ -810,6 +810,7 @@ class SalesInvoiceSyncRepository {
           debugPrint('Sync: Found ${unsyncedOpenPayments.length} unsynced Open Invoice Payments.');
           final paymentsPayload = unsyncedOpenPayments.map((p) => {
             'paymentId': p['paymentId'],
+            'receiptRef': p['receiptRef'],
             'documentNo': p['documentNo'],
             'customerNo': p['customerNo'],
             'amount': p['amount'],
@@ -833,7 +834,13 @@ class SalesInvoiceSyncRepository {
           if (payResponse.statusCode == 200) {
             final ids = unsyncedOpenPayments.map((p) => p['paymentId'] as String).toList();
             await LocalDatabaseHelper.instance.markOpenInvoicePaymentsSynced(ids);
-            debugPrint('Sync: Successfully marked ${ids.length} open invoice payments synced.');
+            final bool postedNow = payResponse.data is Map && payResponse.data['postedToX3'] == true;
+            if (postedNow) {
+              await LocalDatabaseHelper.instance.markOpenInvoicePaymentsPostedToX3(
+                ids.map((id) => {'paymentId': id, 'isProcessedByX3': true}).toList(),
+              );
+            }
+            debugPrint('Sync: Successfully marked ${ids.length} open invoice payments staged (postedToX3=$postedNow).');
           }
         }
       } catch (e) {
@@ -1125,6 +1132,9 @@ class SalesInvoiceSyncRepository {
       }
       await Future.delayed(Duration.zero);
 
+      // Reconcile staged open-invoice payments that have been posted to Sage X3 by EOD ZGAS
+      await _reconcilePostedOpenInvoicePayments();
+
       // Step 3/7: Customers (ETag 304 + sequential memory-safe isolate decode)
       onProgress?.call('Step 3/7: Syncing customers...');
       {
@@ -1405,6 +1415,33 @@ class SalesInvoiceSyncRepository {
     }
   }
 
+  /// Checks backend staging status for locally-staged payments awaiting EOD ZGAS.
+  /// Any payment confirmed as posted to Sage X3 flips `isPostedToX3 = 1` before pulling fresh balances.
+  Future<void> _reconcilePostedOpenInvoicePayments() async {
+    try {
+      final awaitingIds = await LocalDatabaseHelper.instance.getAwaitingEodOpenInvoicePaymentIds();
+      if (awaitingIds.isEmpty) return;
+
+      final resp = await _dio.post(
+        'SalesInvoice/open-invoices/payments/status',
+        data: awaitingIds,
+        options: Options(receiveTimeout: const Duration(seconds: 15)),
+      );
+      if (resp.statusCode == 200 && resp.data is Map && resp.data['statuses'] is List) {
+        final statuses = (resp.data['statuses'] as List)
+            .whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList();
+        final postedCount = await LocalDatabaseHelper.instance.markOpenInvoicePaymentsPostedToX3(statuses);
+        if (postedCount > 0) {
+          debugPrint('Sync: Reconciled $postedCount open-invoice payment(s) confirmed posted by EOD ZGAS.');
+        }
+      }
+    } catch (e) {
+      debugPrint('Sync: EOD ZGAS payment status check skipped/failed: $e');
+    }
+  }
+
   /// Synchronizes all live information for ONLY the selected customer:
   /// - Live Balance & Credit Limits from Sage X3 (GACCDUDATE / BPCUSTOMER)
   /// - Master profile details (Terms, Tax Rule, Status)
@@ -1439,6 +1476,9 @@ class SalesInvoiceSyncRepository {
       debugPrint('Sync: Starting targeted sync for customer: $code (Site: ${siteCode ?? "DEFAULT"})');
 
       final effectiveSite = (siteCode != null && siteCode.isNotEmpty && siteCode != 'ALL') ? siteCode : '';
+
+      // First reconcile any staged payments that EOD ZGAS has now posted to Sage X3
+      await _reconcilePostedOpenInvoicePayments();
 
       final openInvParams = <String, dynamic>{
         'customerno': code,

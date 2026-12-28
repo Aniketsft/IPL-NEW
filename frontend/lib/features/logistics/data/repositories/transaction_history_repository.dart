@@ -535,8 +535,8 @@ class TransactionHistoryRepository {
         'vatRatePercent': effectiveVatRate,
         'pricingSource': 'X3_HISTORIC',
         'priceListCode': 'X3_INVOICE',
-        'lotNumber': '',
-        'warehouse': '',
+        'lotNumber': (line['lotNumber'] ?? '').toString().trim(),
+        'warehouse': (line['warehouse'] ?? '').toString().trim(),
         'lineAmountNotTax': amtNot,
         'lineAmountIncTax': amtInc,
       };
