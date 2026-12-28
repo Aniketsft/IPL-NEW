@@ -11,4 +11,10 @@ public class SyncSettings
     /// Matches the X3 UAT spec: WHERE PLICPY_0 = 'INL' AND PLIENAFLG_0 = 2
     /// </summary>
     public string X3CompanyCode { get; set; } = "INL";
+
+    /// <summary>
+    /// Sites whose sales orders are populated from the shipment/consolidation query
+    /// (ZCONSORDERS + SDELIVERYD/SDELIVERY joined to the original SORDER) rather than SORDER directly.
+    /// </summary>
+    public string[] DeliveryBasedOrderSites { get; set; } = new[] { "POD", "PTT" };
 }

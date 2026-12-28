@@ -186,6 +186,7 @@ builder.Services.AddScoped<IRoleRepository, EfRoleRepository>();
 builder.Services.AddScoped<ILogisticsRepository, EfLogisticsRepository>();
 builder.Services.AddScoped<ISitesRepository, EfSitesRepository>();
 builder.Services.AddScoped<ILogisticsService, LogisticsService>();
+builder.Services.AddScoped<IX3SalesOrderQueryProvider, X3SalesOrderQueryProvider>();
 builder.Services.AddScoped<ISyncRepository, EfSyncRepository>();
 builder.Services.AddScoped<IPasswordHasher, BCryptPasswordHasher>();
 builder.Services.AddScoped<ITokenService, JwtTokenService>();

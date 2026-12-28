@@ -28,6 +28,7 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
         private readonly IStagingService _stagingService;
         private readonly IX3SchemaProvider _schemaProvider;
         private readonly IMemoryCache? _memoryCache;
+        private readonly IX3SalesOrderQueryProvider _salesOrderQueryProvider;
 
         public EfSyncRepository(
             IConfiguration configuration,
@@ -37,7 +38,8 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
             ILogisticsRepository logisticsRepository,
             IStagingService stagingService,
             IX3SchemaProvider schemaProvider,
-            IMemoryCache? memoryCache = null)
+            IMemoryCache? memoryCache = null,
+            IX3SalesOrderQueryProvider? salesOrderQueryProvider = null)
         {
             _connectionString = configuration.GetConnectionString("Innodis") 
                                 ?? throw new ArgumentNullException("Innodis connection string is missing");
@@ -48,6 +50,8 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
             _stagingService = stagingService;
             _schemaProvider = schemaProvider;
             _memoryCache = memoryCache;
+            _salesOrderQueryProvider = salesOrderQueryProvider
+                                       ?? new X3SalesOrderQueryProvider(configuration, syncSettings, schemaProvider);
         }
 
         public EfSyncRepository(
@@ -1596,82 +1600,10 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
         }
 
         private Task<IEnumerable<SalesOrderHeaderDto>> FetchX3OrderHeadersAsync(string site)
-        {
-            var schema = _schemaProvider?.GetSchemaName() ?? "INLDRYRUN";
-            return FetchFromInnodisAsync<SalesOrderHeaderDto>($@"
-                WITH CustMap AS (
-                    SELECT MapKey, ORISOCUST_0, ORISOCUSTNAM_0, PONO_0,
-                           ROW_NUMBER() OVER(PARTITION BY MapKey ORDER BY PONO_0) as rn
-                    FROM (
-                        SELECT SONO_0 as MapKey, ORISOCUST_0, ORISOCUSTNAM_0, PONO_0 FROM {_syncSettings.X3DatabaseName}.{schema}.ZBTBORD
-                        UNION ALL
-                        SELECT ORISONO_0 as MapKey, ORISOCUST_0, ORISOCUSTNAM_0, PONO_0 FROM {_syncSettings.X3DatabaseName}.{schema}.ZBTBORD WHERE ORISONO_0 IS NOT NULL AND ORISONO_0 <> ''
-                    ) t
-                )
-                SELECT 
-                    f0.SOHNUM_0 COLLATE DATABASE_DEFAULT as [SohNum],
-                    m.PONO_0 COLLATE DATABASE_DEFAULT as [PoNo],
-                    f0.ORDDAT_0 as [OrderDate],
-                    f0.SHIDAT_0 as [DeliveryDate],
-                    COALESCE(NULLIF(m.ORISOCUST_0, ''), f0.BPCORD_0) COLLATE DATABASE_DEFAULT as [CustomerCode],
-                    COALESCE(NULLIF(m.ORISOCUSTNAM_0, ''), c.ZFULLBUSNAM_0) COLLATE DATABASE_DEFAULT as [CustomerName],
-                    LTRIM(RTRIM(f0.REP_0)) COLLATE DATABASE_DEFAULT as [Rep0],
-                    f0.REP_1 COLLATE DATABASE_DEFAULT as [Rep1],
-                    f0.STOFCY_0 COLLATE DATABASE_DEFAULT as [Site],
-                    ISNULL(CONCAT(LTRIM(RTRIM(sdh.REPNUM2_0)), ' - ', LTRIM(RTRIM(sdh.REP2_0))), LTRIM(RTRIM(f0.REP_0))) COLLATE DATABASE_DEFAULT as [Salesman],
-                    f0.ORDSTA_0 as [Status],
-                    'External' as [Source]
-                FROM {_syncSettings.X3DatabaseName}.{schema}.SORDER f0 WITH (NOLOCK)
-                LEFT JOIN {_syncSettings.X3DatabaseName}.{schema}.ZCONSORDERS sdh WITH (NOLOCK) ON f0.SOHNUM_0 = sdh.SOHNUM_0
-                LEFT JOIN CustMap m ON f0.SOHNUM_0 = m.MapKey AND m.rn = 1
-                JOIN {_syncSettings.X3DatabaseName}.{schema}.BPCUSTOMER c WITH (NOLOCK) ON f0.BPCORD_0 = c.BPCNUM_0
-                WHERE (@Site = 'ALL' OR f0.STOFCY_0 = @Site) AND f0.SHIDAT_0 >= DATEADD(day, -7, CAST(GETDATE() AS DATE))
-                ORDER BY f0.ORDDAT_0 DESC", new { Site = site });
-        }
+            => _salesOrderQueryProvider.FetchOrderHeadersAsync(site);
 
         private Task<IEnumerable<SalesOrderDetailDto>> FetchX3OrderDetailsAsync(string site)
-        {
-            var schema = _schemaProvider?.GetSchemaName() ?? "INLDRYRUN";
-            return FetchFromInnodisAsync<SalesOrderDetailDto>($@"
-                WITH CustMap AS (
-                    SELECT MapKey, ORISOCUST_0, ORISOCUSTNAM_0,
-                           ROW_NUMBER() OVER(PARTITION BY MapKey ORDER BY ORISOCUST_0) as rn
-                    FROM (
-                        SELECT SONO_0 as MapKey, ORISOCUST_0, ORISOCUSTNAM_0 FROM {_syncSettings.X3DatabaseName}.{schema}.ZBTBORD
-                        UNION ALL
-                        SELECT ORISONO_0 as MapKey, ORISOCUST_0, ORISOCUSTNAM_0 FROM {_syncSettings.X3DatabaseName}.{schema}.ZBTBORD WHERE ORISONO_0 IS NOT NULL AND ORISONO_0 <> ''
-                    ) t
-                )
-                SELECT 
-                    f0.SOHNUM_0 as SoNumber,
-                    f2.ITMREF_0 as ItemCode,
-                    f2.ITMDES1_0 as Description,
-                    'Variable Weight' as BarcodeType,
-                    f1.QTY_0 as Quantity,
-                    f1.SOPLIN_0 as Soplin,
-                    f1.SOPLIN_0 as LineNum,
-                    CASE WHEN ISNULL(p.NETPRI_0, 0) = 0 THEN 1 ELSE 0 END as IsFreeOfCharge,
-                    CASE 
-                        WHEN NULLIF(p.DISCRGREN1_0, '') IS NOT NULL 
-                          OR NULLIF(p.DISCRGREN2_0, '') IS NOT NULL 
-                          OR NULLIF(p.DISCRGREN3_0, '') IS NOT NULL 
-                          OR NULLIF(p.DISCRGREN4_0, '') IS NOT NULL 
-                          OR NULLIF(p.DISCRGREN5_0, '') IS NOT NULL THEN 1 
-                        ELSE 0 
-                    END as HasSpecialDiscount,
-                    ISNULL(p.NETPRI_0, 0) as NetPrice,
-                    f2.SAU_0 as Unit,
-                    f1.STOFCY_0 as Site,
-                    COALESCE(NULLIF(m.ORISOCUST_0, ''), f0.BPCORD_0) as CustomerCode,
-                    COALESCE(NULLIF(m.ORISOCUSTNAM_0, ''), c.ZFULLBUSNAM_0) as CustomerName
-                FROM {_syncSettings.X3DatabaseName}.{schema}.SORDER f0 WITH (NOLOCK)
-                JOIN {_syncSettings.X3DatabaseName}.{schema}.SORDERQ f1 WITH (NOLOCK) on f0.SOHNUM_0 = f1.SOHNUM_0
-                LEFT JOIN {_syncSettings.X3DatabaseName}.{schema}.SORDERP p WITH (NOLOCK) on f1.SOHNUM_0 = p.SOHNUM_0 AND f1.SOPLIN_0 = p.SOPLIN_0
-                JOIN {_syncSettings.X3DatabaseName}.{schema}.ITMMASTER f2 WITH (NOLOCK) on f1.ITMREF_0 = f2.ITMREF_0
-                JOIN {_syncSettings.X3DatabaseName}.{schema}.BPCUSTOMER c WITH (NOLOCK) ON f0.BPCORD_0 = c.BPCNUM_0
-                LEFT JOIN CustMap m ON f0.SOHNUM_0 = m.MapKey AND m.rn = 1
-                WHERE (@Site = 'ALL' OR f0.STOFCY_0 = @Site) AND f0.SHIDAT_0 >= DATEADD(day, -7, CAST(GETDATE() AS DATE))", new { Site = site });
-        }
+            => _salesOrderQueryProvider.FetchOrderDetailsAsync(site);
 
         public async Task<SalesSyncExtrasDto> GetSalesSyncExtrasAsync(string site, string? deviceId = null, string? performedBy = null)
         {

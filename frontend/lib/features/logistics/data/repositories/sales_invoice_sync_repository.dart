@@ -998,7 +998,7 @@ class SalesInvoiceSyncRepository {
       final repsEtagKey = 'etag_salesreps_${schemaKey}_$effectiveSiteKey';
       final reasonsEtagKey = 'etag_cn_reasons_$schemaKey';
       final banksEtagKey = 'etag_banks_$schemaKey';
-      final salesExtrasEtagKey = 'etag_sales_extras_${schemaKey}_$effectiveSiteKey';
+      final salesExtrasEtagKey = 'etag_sales_extras_v2_${schemaKey}_$effectiveSiteKey';
       final docSeqEtagKey = 'etag_doc_sequences_${schemaKey}_$effectiveSiteKey';
 
       // Step 1/7: Facilities & site context
@@ -1048,7 +1048,15 @@ class SalesInvoiceSyncRepository {
           safeGet('SalesInvoice/salesreps', queryParameters: siteCtx.financialSiteCode.isNotEmpty ? {'siteCode': siteCtx.financialSiteCode} : null, label: 'Sales Reps', etagKey: repsEtagKey),
           safeGet('SalesInvoice/credit-note-reasons', label: 'Credit Note Reasons', etagKey: reasonsEtagKey),
           safeGet('SalesInvoice/banks', label: 'Banks', etagKey: banksEtagKey),
-          safeGet('Sync/sales-extras', queryParameters: siteCtx.shippingSiteCode.isNotEmpty ? {'site': siteCtx.shippingSiteCode} : null, label: 'Sales Orders', etagKey: salesExtrasEtagKey),
+          safeGet(
+            'Sync/sales-extras',
+            queryParameters: siteCtx.shippingSiteCode.isNotEmpty ? {'site': siteCtx.shippingSiteCode} : null,
+            options: DeviceInfoService.instance.deviceId.isNotEmpty
+                ? Options(headers: {'X-Device-Id': DeviceInfoService.instance.deviceId})
+                : null,
+            label: 'Sales Orders',
+            etagKey: salesExtrasEtagKey,
+          ),
           safeGet('SalesInvoice/document-sequences', queryParameters: siteCtx.financialSiteCode.isNotEmpty ? {'siteCode': siteCtx.financialSiteCode} : null, label: 'Document Sequences', etagKey: docSeqEtagKey),
         ]);
 
