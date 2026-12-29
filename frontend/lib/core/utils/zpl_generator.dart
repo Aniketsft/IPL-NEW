@@ -1,6 +1,74 @@
 import 'package:intl/intl.dart';
 
+class _QrLayout {
+  final int mag;
+  final int x;
+  final int y;
+  final int sizeDots;
+
+  const _QrLayout({
+    required this.mag,
+    required this.x,
+    required this.y,
+    required this.sizeDots,
+  });
+}
+
 class ZplGenerator {
+  static const int _labelWidth = 780;
+  static const int _marginX = 40;
+  static const int _printableRight = _labelWidth - _marginX; // 740
+
+  /// Estimates QR Model 2 module count (including minimal quiet margin) for ECC Q byte mode.
+  static int _estimateQrModules(int byteLength) {
+    if (byteLength <= 62) return 33;
+    if (byteLength <= 106) return 45;
+    if (byteLength <= 152) return 57;
+    if (byteLength <= 222) return 69;
+    if (byteLength <= 322) return 81;
+    if (byteLength <= 482) return 97;
+    if (byteLength <= 715) return 117;
+    if (byteLength <= 985) return 137;
+    return 177;
+  }
+
+  /// Picks the largest QR magnification (6..2) that fits inside [maxWidth] x [maxHeight]
+  /// and anchors it either right-aligned (inline) or centered (dedicated QR page).
+  static _QrLayout _computeQrLayout({
+    required String qrData,
+    required int regionX,
+    required int regionY,
+    required int maxWidth,
+    required int maxHeight,
+    required bool centered,
+    int minMag = 2,
+    int maxMag = 6,
+  }) {
+    final modules = _estimateQrModules(qrData.length);
+    final limit = maxWidth < maxHeight ? maxWidth : maxHeight;
+
+    int chosenMag = minMag;
+    for (int m = maxMag; m >= minMag; m--) {
+      if (modules * m <= limit) {
+        chosenMag = m;
+        break;
+      }
+    }
+
+    final sizeDots = modules * chosenMag;
+    int x = centered
+        ? regionX + ((maxWidth - sizeDots) ~/ 2)
+        : (_printableRight - sizeDots);
+    int y = centered
+        ? regionY + ((maxHeight - sizeDots) ~/ 2)
+        : regionY;
+
+    if (x < _marginX) x = _marginX;
+    if (y < regionY) y = regionY;
+
+    return _QrLayout(mag: chosenMag, x: x, y: y, sizeDots: sizeDots);
+  }
+
   /// Generates a premium ZPL label for a 100mm x 100mm (4x4 inch) label.
   /// Assumes 203 DPI (8 dots/mm). 100mm = 800 dots.
   static String generateItemLabel({
@@ -107,7 +175,15 @@ $quantityZpl
     final now = DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now());
 
     int totalItems = items.length;
-    bool separateQrPage = totalItems > 10;
+    final inlineQr = _computeQrLayout(
+      qrData: qrData,
+      regionX: 390,
+      regionY: 270,
+      maxWidth: 350,
+      maxHeight: 330,
+      centered: false,
+    );
+    bool separateQrPage = totalItems > 10 || inlineQr.mag < 3;
     int itemsPerPage = separateQrPage ? 20 : 10;
 
     int productPages = (totalItems / itemsPerPage).ceil();
@@ -118,22 +194,19 @@ $quantityZpl
     int afterDividerY = hasDelivery ? 280 : 230;
     int itemsStartY = hasDelivery ? 320 : 270;
 
-    // Dynamic QR sizing
-    int qrMag = 6;
-    int qrX = 380; // Moved 1cm (80 dots) left for Crate Label
-    if (qrData.length > 500)
-      qrMag = 3;
-    else if (qrData.length > 300)
-      qrMag = 4;
-    else if (qrData.length > 150)
-      qrMag = 5;
-
-    int centerQrX = 280;
-    if (qrMag == 5) centerQrX = 300;
-    if (qrMag == 4) centerQrX = 320;
-    if (qrMag == 3) centerQrX = 335;
-
-    int centerQrY = hasDelivery ? 320 : 270;
+    final dedicatedQr = _computeQrLayout(
+      qrData: qrData,
+      regionX: _marginX,
+      regionY: hasDelivery ? 280 : 220,
+      maxWidth: 700,
+      maxHeight: hasDelivery ? 440 : 500,
+      centered: true,
+    );
+    final qrX = inlineQr.x;
+    final qrMag = inlineQr.mag;
+    final centerQrX = dedicatedQr.x;
+    final centerQrY = dedicatedQr.y;
+    final centerQrMag = dedicatedQr.mag;
 
     String finalZpl = "";
 
@@ -261,7 +334,7 @@ $itemLines
 $deliveryBlock
 
 -- QR Code Prominent --
-^FO$centerQrX,$centerQrY^BQN,2,$qrMag^FDQA,$qrData^FS
+^FO$centerQrX,$centerQrY^BQN,2,$centerQrMag^FDQA,$qrData^FS
 
 -- Footer / Audit --
 ^FO40,750^A0N,18,18^FDPrinted at: $now^FS
@@ -347,71 +420,169 @@ $itemLines
   }) {
     final now = DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now());
 
-    String itemLines = "";
-    int y = 360;
-
-    int lineCount = 0;
-    for (var entry in manifest.entries) {
-      if (lineCount >= 8) break;
+    // Flatten every SO and item so nothing is ever silently truncated
+    final List<({bool isHeader, String left, String right})> lines = [];
+    for (final entry in manifest.entries) {
       final so = entry.key;
       final data = entry.value;
       final items = List<Map<String, String>>.from(data['items'] ?? []);
 
-      itemLines += "^FO40,$y^A0N,20,20^FDSO: $so^FS";
-      y += 25;
-      lineCount++;
-
-      for (var item in items) {
-        if (lineCount >= 8) break;
-        String prod = item['itemCode'] ?? 'N/A';
-        String wgt = '${item['weight'] ?? '0.00'} $unit';
-        itemLines += "^FO60,$y^A0N,20,20^FD$prod^FS";
-        itemLines += "^FO300,$y^A0N,20,20^FD$wgt^FS";
-        y += 25;
-        lineCount++;
+      lines.add((isHeader: true, left: 'SO: $so', right: ''));
+      for (final item in items) {
+        final prod = item['itemCode'] ?? 'N/A';
+        final wgt = '${item['weight'] ?? '0.00'} $unit';
+        lines.add((isHeader: false, left: prod, right: wgt));
       }
     }
 
-    return """
+    // Header reclaimed from y=360 down to y=185 (~175 dots / ~22mm saved)
+    const int headerTitleY = 35;
+    const int customerY = 85;
+    const int metaY = 125;
+    const int dividerY = 165;
+    const int sectionHeaderY = 180;
+    const int itemsStartY = 212;
+    const int lineHeight = 26;
+    const int rowsPerColumn = 15; // 212 + 15*26 = 602 (leaves space above Total at y=620)
+    const int inlineMaxLines = 12;
+
+    final inlineQr = _computeQrLayout(
+      qrData: qrData,
+      regionX: 400,
+      regionY: itemsStartY,
+      maxWidth: 340,
+      maxHeight: 380,
+      centered: false,
+    );
+
+    final bool separateQrPage = lines.length > inlineMaxLines || inlineQr.mag < 3;
+    final int linesPerPage = separateQrPage ? (rowsPerColumn * 2) : inlineMaxLines;
+
+    int manifestPages = (lines.length / linesPerPage).ceil();
+    if (manifestPages == 0) manifestPages = 1;
+
+    String buildLinesZpl(int startIdx, int endIdx) {
+      final sb = StringBuffer();
+      for (int i = startIdx; i < endIdx; i++) {
+        final localIdx = i - startIdx;
+        final isLeft = !separateQrPage || localIdx < rowsPerColumn;
+        final row = isLeft ? localIdx : (localIdx - rowsPerColumn);
+        final y = itemsStartY + (row * lineHeight);
+        final entry = lines[i];
+
+        if (entry.isHeader) {
+          final x = isLeft ? 40 : 410;
+          sb.writeln("^FO$x,$y^A0N,22,22^FD${entry.left}^FS");
+        } else {
+          final xProd = isLeft ? 55 : 425;
+          final xWgt = isLeft ? 235 : 605;
+          sb.writeln("^FO$xProd,$y^A0N,20,20^FD${entry.left}^FS");
+          sb.writeln("^FO$xWgt,$y^A0N,20,20^FD${entry.right}^FS");
+        }
+      }
+      return sb.toString();
+    }
+
+    String finalZpl = "";
+
+    for (int page = 0; page < manifestPages; page++) {
+      final startIdx = page * linesPerPage;
+      int endIdx = startIdx + linesPerPage;
+      if (endIdx > lines.length) endIdx = lines.length;
+
+      final pageTitle = (manifestPages > 1 || separateQrPage)
+          ? "PALETTE (${page + 1}/$manifestPages)"
+          : "PALETTE MASTER LABEL";
+
+      final hasRightCol = separateQrPage && (endIdx - startIdx) > rowsPerColumn;
+      String sectionHeader = "^FO40,$sectionHeaderY^A0N,22,22^FDEXPLODED MANIFEST^FS";
+      if (hasRightCol) {
+        sectionHeader += "\n^FO410,$sectionHeaderY^A0N,22,22^FDCONT.^FS";
+      }
+
+      final qrBlock = separateQrPage
+          ? ""
+          : "^FO${inlineQr.x},${inlineQr.y}^BQN,2,${inlineQr.mag}^FDQA,$qrData^FS";
+
+      finalZpl += """
 ^XA
 ^CI28
 ^PW780
 ^LL780
 
--- Top Section: Code & Description --
+-- Top Section: Compact Header --
+^FO40,$headerTitleY^A0N,38,38^FD$pageTitle^FS
+^FO420,$headerTitleY^A0N,26,26^FB320,2,R^FDINNODIS POULTRY LTD^FS
 
-^FO400,40^A0N,30,30^FB360,2,R^FDINNODIS POULTRY LTD^FS
-^FO40,40^A0N,40,40^FDPALETTE MASTER LABEL^FS
-
--- Customer & SO --
-^FO40,140^A0N,35,35^FB700,1,L^FDCUST: $customerName^FS
-^FO40,185^A0N,35,35^FDTOTAL SOs: $soCount^FS
+-- Customer & Meta --
+^FO40,$customerY^A0N,30,30^FB700,1,L^FDCUST: $customerName^FS
+^FO40,$metaY^A0N,26,26^FDTOTAL SOs: $soCount^FS
+^FO340,$metaY^A0N,26,26^FDDELIVERY: $deliveryDate^FS
 
 -- Middle Divider --
-^FO40,240^GB700,3,3^FS
-
--- Delivery Date Info --
-^FO40,270^A0N,30,30^FDDELIVERY: $deliveryDate^FS
+^FO40,$dividerY^GB700,3,3^FS
 
 -- Header --
-^FO40,320^A0N,25,25^FDEXPLODED MANIFEST^FS
+$sectionHeader
 
 -- QR Code --
-^FO460,360^BQN,2,6^FDQA,$qrData^FS
+$qrBlock
 
 -- Items List --
-$itemLines
-
+${buildLinesZpl(startIdx, endIdx)}
 -- Large Quantity --
-^FO40,620^A0N,30,30^FDTOTAL WEIGHT:^FS
-^FO40,650^A0N,50,50^FD${totalWeight.toStringAsFixed(3)} $unit^FS
+^FO40,620^A0N,28,28^FDTOTAL WEIGHT:^FS
+^FO40,650^A0N,46,46^FD${totalWeight.toStringAsFixed(3)} $unit^FS
 
 -- Footer / Audit --
-^FO40,700^GB700,3,3^FS
-^FO40,720^A0N,25,25^FDLabel ID: ${auditId ?? "INTERNAL"}^FS
-^FO40,750^A0N,18,18^FDPrinted at: $now^FS
+^FO40,702^GB700,3,3^FS
+^FO40,718^A0N,22,22^FDLabel ID: ${auditId ?? "INTERNAL"}^FS
+^FO40,748^A0N,18,18^FDPrinted at: $now^FS
 
 ^XZ
 """;
+    }
+
+    if (separateQrPage) {
+      final dedicatedQr = _computeQrLayout(
+        qrData: qrData,
+        regionX: _marginX,
+        regionY: 185,
+        maxWidth: 700,
+        maxHeight: 490,
+        centered: true,
+      );
+
+      finalZpl += """
+^XA
+^CI28
+^PW780
+^LL780
+
+-- Top Section: Compact Header --
+^FO40,$headerTitleY^A0N,38,38^FDPALETTE QR LABEL^FS
+^FO420,$headerTitleY^A0N,26,26^FB320,2,R^FDINNODIS POULTRY LTD^FS
+
+-- Customer & Meta --
+^FO40,$customerY^A0N,30,30^FB700,1,L^FDCUST: $customerName^FS
+^FO40,$metaY^A0N,26,26^FDTOTAL SOs: $soCount^FS
+^FO340,$metaY^A0N,26,26^FDDELIVERY: $deliveryDate^FS
+
+-- Middle Divider --
+^FO40,$dividerY^GB700,3,3^FS
+
+-- Centered Maximized QR Code --
+^FO${dedicatedQr.x},${dedicatedQr.y}^BQN,2,${dedicatedQr.mag}^FDQA,$qrData^FS
+
+-- Footer / Audit --
+^FO40,702^GB700,3,3^FS
+^FO40,718^A0N,22,22^FDLabel ID: ${auditId ?? "INTERNAL"}^FS
+^FO40,748^A0N,18,18^FDPrinted at: $now^FS
+
+^XZ
+""";
+    }
+
+    return finalZpl;
   }
 }
