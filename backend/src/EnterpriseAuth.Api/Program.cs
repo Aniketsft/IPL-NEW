@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.IdentityModel.Tokens;
 using EnterpriseAuth.Api.Core.Application.Interfaces;
 using EnterpriseAuth.Api.Core.Domain.Interfaces;
@@ -65,6 +66,7 @@ builder.Services.AddControllers()
         options.JsonSerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles;
     });
 builder.Services.AddSwaggerGen();
+builder.Services.AddMemoryCache();
 
 builder.Services.AddCors(options =>
 {
@@ -185,16 +187,23 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 var path = context.Request.Path.Value?.ToLowerInvariant();
                 var isRefreshEndpoint = path != null && path.Contains("auth/refresh");
 
-                var dbContext = context.HttpContext.RequestServices.GetRequiredService<ApplicationDbContext>();
                 var userIdString = context.Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
                 var tokenVersionString = context.Principal?.FindFirst("TokenVersion")?.Value;
 
                 if (Guid.TryParse(userIdString, out var userId) && Guid.TryParse(tokenVersionString, out var tokenVersion))
                 {
-                    var userTokenVersion = await dbContext.Users
-                        .Where(u => u.Id == userId)
-                        .Select(u => u.TokenVersion)
-                        .FirstOrDefaultAsync();
+                    var cache = context.HttpContext.RequestServices.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>();
+                    var cacheKey = $"token_ver_{userId}";
+                    if (!cache.TryGetValue(cacheKey, out Guid userTokenVersion))
+                    {
+                        var dbContext = context.HttpContext.RequestServices.GetRequiredService<ApplicationDbContext>();
+                        userTokenVersion = await dbContext.Users
+                            .AsNoTracking()
+                            .Where(u => u.Id == userId)
+                            .Select(u => u.TokenVersion)
+                            .FirstOrDefaultAsync();
+                        cache.Set(cacheKey, userTokenVersion, TimeSpan.FromSeconds(30));
+                    }
 
                     if (!isRefreshEndpoint && userTokenVersion != tokenVersion)
                     {

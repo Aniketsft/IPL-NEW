@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using EnterpriseAuth.Api.Core.Domain.Entities;
 using EnterpriseAuth.Api.Core.Domain.Interfaces;
 
@@ -10,10 +11,12 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
     public class EfRoleRepository : IRoleRepository
     {
         private readonly ApplicationDbContext _context;
+        private readonly IMemoryCache? _cache;
 
-        public EfRoleRepository(ApplicationDbContext context)
+        public EfRoleRepository(ApplicationDbContext context, IMemoryCache? cache = null)
         {
             _context = context;
+            _cache = cache;
         }
 
         public async Task<Role?> GetByIdAsync(Guid id)
@@ -26,6 +29,7 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
         public async Task<Role?> GetByNameAsync(string name)
         {
             return await _context.Roles
+                .AsNoTracking()
                 .Include(r => r.Permissions)
                 .FirstOrDefaultAsync(r => r.Name == name);
         }
@@ -33,6 +37,7 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
         public async Task<IEnumerable<Role>> GetAllAsync()
         {
             return await _context.Roles
+                .AsNoTracking()
                 .Include(r => r.Permissions)
                 .ToListAsync();
         }
@@ -58,6 +63,11 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
             }
 
             await _context.SaveChangesAsync();
+
+            foreach (var user in usersInRole)
+            {
+                _cache?.Remove($"token_ver_{user.Id}");
+            }
         }
 
         public async Task DeleteAsync(Guid id)

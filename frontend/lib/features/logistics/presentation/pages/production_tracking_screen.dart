@@ -212,7 +212,11 @@ class _ProductionTrackingScreenState extends State<ProductionTrackingScreen> wit
       );
 
       final defaults = await LocalDatabaseHelper.instance.getProductDefaults(widget.product.itemCode);
-      final String? productDefaultLocation = defaults.location;
+      final String? productDefaultLocation = defaults.location?.trim();
+      debugPrint(
+        'ProductionTracking: site=$_selectedSite item=${widget.product.itemCode} '
+        'locations=${locations.length} defaultLocation=$productDefaultLocation',
+      );
 
       if (mounted) {
         setState(() {
@@ -220,7 +224,8 @@ class _ProductionTrackingScreenState extends State<ProductionTrackingScreen> wit
           if (_selectedLocation == null && _locations.isNotEmpty) {
             bool foundDefault = false;
             if (productDefaultLocation != null && productDefaultLocation.isNotEmpty) {
-              final match = _locations.where((l) => l.location == productDefaultLocation);
+              final target = productDefaultLocation.toUpperCase();
+              final match = _locations.where((l) => (l.location ?? '').trim().toUpperCase() == target);
               if (match.isNotEmpty) {
                 _selectedLocation = match.first;
                 foundDefault = true;
@@ -228,7 +233,7 @@ class _ProductionTrackingScreenState extends State<ProductionTrackingScreen> wit
             }
 
             if (!foundDefault) {
-              final iplch = _locations.where((l) => l.location == 'IPLCH');
+              final iplch = _locations.where((l) => (l.location ?? '').trim().toUpperCase() == 'IPLCH');
               _selectedLocation = iplch.isNotEmpty ? iplch.first : _locations.first;
             }
           }
@@ -291,14 +296,19 @@ class _ProductionTrackingScreenState extends State<ProductionTrackingScreen> wit
         _selectedSite!,
       );
 
-      // Integrate Global Daily Lot Number
+      // Integrate Global Daily Lot Number (fall back to MSSQL API if missing locally)
       final settings = await repository.getAppSettings();
       String? globalLot;
 
-      // Relaxed check: if it exists and looks like a valid lot, use it
       if (settings.dailyLotNumber != null &&
-          settings.dailyLotNumber!.isNotEmpty) {
-        globalLot = settings.dailyLotNumber;
+          settings.dailyLotNumber!.trim().isNotEmpty) {
+        globalLot = settings.dailyLotNumber!.trim();
+      } else {
+        final serverSettings = await repository.fetchGlobalSettingsFromServer();
+        final serverLot = serverSettings['DailyLotNumber']?.trim();
+        if (serverLot != null && serverLot.isNotEmpty) {
+          globalLot = serverLot;
+        }
       }
 
       if (mounted) {

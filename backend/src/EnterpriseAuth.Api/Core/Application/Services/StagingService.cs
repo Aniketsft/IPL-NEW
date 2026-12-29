@@ -93,13 +93,25 @@ namespace EnterpriseAuth.Api.Core.Application.Services
             // 5. Map to Staging Entity
             var stagingRecords = new List<Staging>();
 
-            // Resolve the X3 Sales Order number:
-            //   soNumber           = mobile/IPL number (e.g. "IPLSO251001075")
-            //   metadata.SO_NO     = ZCONSORDERS.SOHNUM_0 (e.g. "IPLSO251001075") — what X3 expects in the L record
-            string x3SoNumber = !string.IsNullOrEmpty(metadata.SO_NO)
-                ? metadata.SO_NO
-                : soNumber; // safety fallback if SO_NO is somehow null
-            Console.WriteLine($"[Staging] SO resolved: mobile={soNumber} → X3 SOHNUM_0={x3SoNumber}");
+            // Resolve the IPL X3 Sales Order number (must be an IPL sales order to match ZSALFCY_0 = "IPL"):
+            //   soNumber        = mobile/original number (e.g. "PODSO261200002" or "IPLSO251001075")
+            //   metadata.SO_NO  = ZCONSORDERS.SOHNUM_0 (the IPL SO — what X3 expects in the L record)
+            string x3SoNumber = metadata.SO_NO?.Trim() ?? string.Empty;
+            string resolvedSalFcy = metadata.SO_SALFCY?.Trim().ToUpperInvariant() ?? string.Empty;
+
+            if (string.IsNullOrEmpty(x3SoNumber))
+            {
+                Console.WriteLine($"[Staging] Skipping {soNumber}: ZCONSORDERS.SOHNUM_0 (IPL SO) is empty.");
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(resolvedSalFcy) && resolvedSalFcy != "IPL")
+            {
+                Console.WriteLine($"[Staging] Skipping {soNumber}: Resolved X3 SO {x3SoNumber} belongs to sales site '{resolvedSalFcy}', expected 'IPL' for ZSALFCY_0='IPL'.");
+                return false;
+            }
+
+            Console.WriteLine($"[Staging] SO resolved: mobile={soNumber} → X3 SOHNUM_0={x3SoNumber} (SALFCY={resolvedSalFcy})");
 
             // Mapping ZLOCFCY_0 logic: Stores LANNUM_0 without truncation
             string lorryCode = string.Empty; // Default empty — X3 will use its own default
@@ -339,25 +351,31 @@ namespace EnterpriseAuth.Api.Core.Application.Services
                 using var connection = new SqlConnection(_x3ConnectionString);
                 string sql = $@"
                     SELECT TOP 1
-                        SDH.SOHNUM_0 AS SO_NO,
+                        LTRIM(RTRIM(SDH.SOHNUM_0)) AS SO_NO,
+                        LTRIM(RTRIM(SOH.SALFCY_0)) AS SO_SALFCY,
                         SOH.BPCORD_0 AS ZBPCORD_0,
                         SDH.SDHNUM_0 AS DELIVERY_NO,
                         CAST(TRP.LANNUM_0 AS NVARCHAR(20)) AS SO_LORRY,
                         CAST(TRP3.LANNUM_0 AS NVARCHAR(20)) AS ORI_SO_LORRY,
                         SDH.ORIGINALSO_0 AS ORI_SO_NO
-                    FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.ZCONSORDERS SDH
-                    LEFT JOIN {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.SORDER SOH ON SDH.SOHNUM_0 = SOH.SOHNUM_0
-                    LEFT JOIN {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.SDELIVERY SDH2 ON SDH.SDHNUM_0 = SDH2.SDHNUM_0
-                    LEFT JOIN {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.SORDER SOHORI ON SDH.ORIGINALSO_0 = SOHORI.SOHNUM_0
-                    LEFT JOIN {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.APLSTD TRP 
+                    FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.ZCONSORDERS SDH WITH (NOLOCK)
+                    LEFT JOIN {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.SORDER SOH WITH (NOLOCK) ON SDH.SOHNUM_0 = SOH.SOHNUM_0
+                    LEFT JOIN {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.SDELIVERY SDH2 WITH (NOLOCK) ON SDH.SDHNUM_0 = SDH2.SDHNUM_0
+                    LEFT JOIN {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.SORDER SOHORI WITH (NOLOCK) ON SDH.ORIGINALSO_0 = SOHORI.SOHNUM_0
+                    LEFT JOIN {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.APLSTD TRP WITH (NOLOCK)
                         ON TRP.LANCHP_0 = 409
                        AND TRP.LANNUM_0 = SOH.DRN_0
                        AND TRP.LAN_0 = 'BRI'
-                    LEFT JOIN {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.APLSTD TRP3 
+                    LEFT JOIN {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.APLSTD TRP3 WITH (NOLOCK)
                         ON TRP3.LANCHP_0 = 409
                        AND TRP3.LANNUM_0 = SOHORI.DRN_0
                        AND TRP3.LAN_0 = 'BRI'
-                    WHERE SDH.SOHNUM_0 = @SoNumber OR SDH.ORIGINALSO_0 = @SoNumber";
+                    WHERE (SDH.SOHNUM_0 = @SoNumber OR SDH.ORIGINALSO_0 = @SoNumber)
+                      AND SDH.SOHNUM_0 IS NOT NULL
+                      AND SDH.SOHNUM_0 <> ''
+                    ORDER BY
+                        CASE WHEN SOH.SALFCY_0 = 'IPL' THEN 0 ELSE 1 END,
+                        CASE WHEN SDH.SOHNUM_0 LIKE 'IPL%' THEN 0 ELSE 1 END";
 
                 return await connection.QueryFirstOrDefaultAsync<X3MetadataDto>(sql, new { SoNumber = soNumber });
             }
@@ -397,6 +415,7 @@ namespace EnterpriseAuth.Api.Core.Application.Services
         private class X3MetadataDto
         {
             public string SO_NO { get; set; } = string.Empty;
+            public string? SO_SALFCY { get; set; }
             public string? ZBPCORD_0 { get; set; }
             public string? DELIVERY_NO { get; set; }
             public string? SO_LORRY { get; set; }

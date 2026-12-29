@@ -59,16 +59,21 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
 
             var package = new SyncPackageDto();
 
+            var siteParam = new DbString { Value = site?.Trim() ?? string.Empty, IsAnsi = true, Length = 20 };
+            var cutoffStart = DateTime.Today.AddDays(-2);
+            var cutoffEnd = DateTime.Today.AddDays(5);
+            var queryParams = new { Site = siteParam, CutoffStart = cutoffStart, CutoffEnd = cutoffEnd };
+
             // Define fetching tasks with separate connections for parallel execution
             // Pre-fetch customer mappings from ZBTBORD to avoid slow OUTER APPLY
-            var ordersResult = await FetchFromInnodisAsync<SalesOrderHeaderDto>($@"
+            var ordersTask = FetchFromInnodisAsync<SalesOrderHeaderDto>($@"
                 WITH CustMap AS (
                     SELECT MapKey, ORISOCUST_0, ORISOCUSTNAM_0, PONO_0,
                            ROW_NUMBER() OVER(PARTITION BY MapKey ORDER BY PONO_0) as rn
                     FROM (
-                        SELECT SONO_0 as MapKey, ORISOCUST_0, ORISOCUSTNAM_0, PONO_0 FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.ZBTBORD
+                        SELECT SONO_0 as MapKey, ORISOCUST_0, ORISOCUSTNAM_0, PONO_0 FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.ZBTBORD WITH (NOLOCK)
                         UNION ALL
-                        SELECT ORISONO_0 as MapKey, ORISOCUST_0, ORISOCUSTNAM_0, PONO_0 FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.ZBTBORD WHERE ORISONO_0 IS NOT NULL AND ORISONO_0 <> ''
+                        SELECT ORISONO_0 as MapKey, ORISOCUST_0, ORISOCUSTNAM_0, PONO_0 FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.ZBTBORD WITH (NOLOCK) WHERE ORISONO_0 IS NOT NULL AND ORISONO_0 <> ''
                     ) t
                 )
                 SELECT 
@@ -92,7 +97,7 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                             JOIN {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.ITMMASTER itm WITH (NOLOCK) 
                                 ON sq.ITMREF_0 = itm.ITMREF_0
                             WHERE sq.SOHNUM_0 = f0.SOHNUM_0
-                              AND (itm.ZGROUP6_0 = 'FP006' OR itm.ZGROUP6_0 = 'FP007' OR itm.ZGROUP6_0 = 'FP008')
+                              AND itm.ZGROUP6_0 IN ('FP006', 'FP007', 'FP008')
                         ) THEN 1 ELSE 0 END AS BIT
                     ) as [HasFppProducts]
                 FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.SORDER f0 WITH (NOLOCK)
@@ -103,18 +108,20 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                 LEFT JOIN {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.APLSTD f3 WITH (NOLOCK) 
                     ON f3.LANCHP_0 = 409 AND f3.LANNUM_0 = ISNULL(NULLIF(f0.DRN_0, 1), f_orig.DRN_0) AND f3.LAN_0 = 'BRI'
                 WHERE f0.STOFCY_0 = @Site 
-                  AND f0.SHIDAT_0 >= DATEADD(day, -2, CAST(GETDATE() AS DATE))
-                  AND f0.SHIDAT_0 <= DATEADD(day, 5, CAST(GETDATE() AS DATE))
-                ORDER BY f0.ORDDAT_0 DESC", new { Site = site });
+                  AND f0.SALFCY_0 = @Site
+                  AND f0.SHIDAT_0 >= @CutoffStart
+                  AND f0.SHIDAT_0 <= @CutoffEnd
+                ORDER BY f0.ORDDAT_0 DESC
+                OPTION (RECOMPILE)", queryParams);
 
-            var detailsResult = await FetchFromInnodisAsync<SalesOrderDetailDto>($@"
+            var detailsTask = FetchFromInnodisAsync<SalesOrderDetailDto>($@"
                 WITH CustMap AS (
                     SELECT MapKey, ORISOCUST_0, ORISOCUSTNAM_0,
                            ROW_NUMBER() OVER(PARTITION BY MapKey ORDER BY ORISOCUST_0) as rn
                     FROM (
-                        SELECT SONO_0 as MapKey, ORISOCUST_0, ORISOCUSTNAM_0 FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.ZBTBORD
+                        SELECT SONO_0 as MapKey, ORISOCUST_0, ORISOCUSTNAM_0 FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.ZBTBORD WITH (NOLOCK)
                         UNION ALL
-                        SELECT ORISONO_0 as MapKey, ORISOCUST_0, ORISOCUSTNAM_0 FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.ZBTBORD WHERE ORISONO_0 IS NOT NULL AND ORISONO_0 <> ''
+                        SELECT ORISONO_0 as MapKey, ORISOCUST_0, ORISOCUSTNAM_0 FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.ZBTBORD WITH (NOLOCK) WHERE ORISONO_0 IS NOT NULL AND ORISONO_0 <> ''
                     ) t
                 )
                 SELECT 
@@ -129,7 +136,7 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                     COALESCE(NULLIF(m.ORISOCUST_0, ''), f0.BPCORD_0) as CustomerCode,
                     COALESCE(NULLIF(m.ORISOCUSTNAM_0, ''), c.ZFULLBUSNAM_0) as CustomerName,
                     CAST(
-                        CASE WHEN f2.ZGROUP6_0 = 'FP006' OR f2.ZGROUP6_0 = 'FP007' OR f2.ZGROUP6_0 = 'FP008' THEN 1 ELSE 0 END AS BIT
+                        CASE WHEN f2.ZGROUP6_0 IN ('FP006', 'FP007', 'FP008') THEN 1 ELSE 0 END AS BIT
                     ) as IsFpp
                 FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.SORDER f0 WITH (NOLOCK)
                 JOIN {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.SORDERQ f1 WITH (NOLOCK) on f0.SOHNUM_0 = f1.SOHNUM_0
@@ -137,12 +144,14 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                 JOIN {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.BPCUSTOMER c WITH (NOLOCK) ON f0.BPCORD_0 = c.BPCNUM_0
                 LEFT JOIN CustMap m ON f0.SOHNUM_0 = m.MapKey AND m.rn = 1
                 WHERE f0.STOFCY_0 = @Site 
-                  AND f0.SHIDAT_0 >= DATEADD(day, -2, CAST(GETDATE() AS DATE))
-                  AND f0.SHIDAT_0 <= DATEADD(day, 5, CAST(GETDATE() AS DATE))", new { Site = site });
+                  AND f0.SALFCY_0 = @Site
+                  AND f0.SHIDAT_0 >= @CutoffStart
+                  AND f0.SHIDAT_0 <= @CutoffEnd
+                OPTION (RECOMPILE)", queryParams);
 
-            var customersResult = await FetchFromInnodisAsync<CustomerLookupDto>($"SELECT DISTINCT BPCNUM_0 as Code, ZFULLBUSNAM_0 as Name FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.BPCUSTOMER WITH (NOLOCK)");
-            var repsResult = await FetchFromInnodisAsync<SalesRepLookupDto>($"SELECT DISTINCT REPNUM_0 as Code, REPNAM_0 as Name FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.SALESREP WITH (NOLOCK)");
-            var sitesResult = await FetchFromInnodisAsync<SiteLookupDto>($"SELECT DISTINCT FCY_0 as Code, FCYNAM_0 as Name FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.FACILITY WITH (NOLOCK)");
+            var customersTask = FetchFromInnodisAsync<CustomerLookupDto>($"SELECT DISTINCT BPCNUM_0 as Code, ZFULLBUSNAM_0 as Name FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.BPCUSTOMER WITH (NOLOCK)");
+            var repsTask = FetchFromInnodisAsync<SalesRepLookupDto>($"SELECT DISTINCT REPNUM_0 as Code, REPNAM_0 as Name FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.SALESREP WITH (NOLOCK)");
+            var sitesTask = FetchFromInnodisAsync<SiteLookupDto>($"SELECT DISTINCT FCY_0 as Code, FCYNAM_0 as Name FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.FACILITY WITH (NOLOCK)");
             
             var locSql = $@"
                 SELECT 
@@ -155,7 +164,7 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                     and T1.LOCTYP_0 = ATRA.IDENT2_0 
                     and ATRA.CODFIC_0 = 'TABLOCTYP' and ATRA.LANGUE_0 = 'BRI' and ATRA.ZONE_0 = 'TYPDESAXX'
                 WHERE T1.STOFCY_0 = @Site";
-            var locationsResult = await FetchFromInnodisAsync<LocationLookupDto>(locSql, new { Site = site });
+            var locationsTask = FetchFromInnodisAsync<LocationLookupDto>(locSql, new { Site = site });
 
             var productsSql = $@"
                 SELECT T1.*
@@ -176,13 +185,24 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
                 ) AS T1
                 WHERE T1.Site = @Site
                   AND T1.Category NOT IN ('ADMIN','CONSU','TECHN')";
-            var productsResult = await FetchFromInnodisAsync<ProductLookupDto>(productsSql, new { Site = site });
+            var productsTask = FetchFromInnodisAsync<ProductLookupDto>(productsSql, new { Site = site });
 
             var lotsSql = $@"
                 SELECT DISTINCT ITMREF_0 as ItemCode, STOFCY_0 as SiteCode, LOT_0 as Lot
                 FROM {_syncSettings.X3DatabaseName}.{_schemaProvider.GetSchemaName()}.STOCK WITH (NOLOCK)
                 WHERE STOFCY_0 = @Site AND QTYPCU_0 > 0";
-            var lotsResult = await FetchFromInnodisAsync<LotLookupDto>(lotsSql, new { Site = site });
+            var lotsTask = FetchFromInnodisAsync<LotLookupDto>(lotsSql, new { Site = site });
+
+            await Task.WhenAll(ordersTask, detailsTask, customersTask, repsTask, sitesTask, locationsTask, productsTask, lotsTask);
+
+            var ordersResult = ordersTask.Result;
+            var detailsResult = detailsTask.Result;
+            var customersResult = customersTask.Result;
+            var repsResult = repsTask.Result;
+            var sitesResult = sitesTask.Result;
+            var locationsResult = locationsTask.Result;
+            var productsResult = productsTask.Result;
+            var lotsResult = lotsTask.Result;
 
             package.Orders = ordersResult.ToList();
             package.Details = detailsResult.ToList();
@@ -403,7 +423,7 @@ namespace EnterpriseAuth.Api.Infrastructure.Persistence
         private async Task<IEnumerable<T>> FetchFromInnodisAsync<T>(string sql, object? parameters = null)
         {
             using IDbConnection db = new SqlConnection(_connectionString);
-            return await db.QueryAsync<T>(sql, parameters);
+            return await db.QueryAsync<T>(sql, parameters, commandTimeout: 60);
         }
 
         public async Task<int> PushUpdatesAsync(SyncPushRequestDto request, string performedBy)

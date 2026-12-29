@@ -38,14 +38,9 @@ namespace EnterpriseAuth.Api.Core.Application.Services
 
         public async Task<AuthResponse?> LoginAsync(LoginRequest request)
         {
-            var user = await _userRepository.GetByUsernameAsync(request.Username);
-            if (user == null)
-            {
-                // Try case-insensitive fallback if the repository doesn't handle it
-                var allUsers = await _userRepository.GetAllAsync();
-                user = allUsers.FirstOrDefault(u => u.Username.Equals(request.Username, StringComparison.OrdinalIgnoreCase));
-            }
+            if (string.IsNullOrWhiteSpace(request.Username)) return null;
 
+            var user = await _userRepository.GetByUsernameAsync(request.Username.Trim());
             if (user == null || !user.IsActive) return null;
 
             if (!_passwordHasher.VerifyPassword(request.Password, user.PasswordHash, user.Salt))

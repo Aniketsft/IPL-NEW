@@ -1923,11 +1923,8 @@ class DeliveryRepository implements ILogisticsRepository {
     // 2. Fallback: API call only if SQLite is empty (first run before sync)
     try {
       debugPrint("SQLite empty — falling back to API for target locations");
-      final prefs = await SharedPreferences.getInstance();
-      var baseUrl = prefs.getString('api_base_url') ?? 'http://10.0.2.2:5042';
-
       final response = await _dio.get(
-        '$baseUrl/api/logistics/target-locations',
+        'Logistics/target-locations',
         queryParameters: {'site': site, 'itemCode': itemCode},
       );
 
@@ -2439,6 +2436,28 @@ class DeliveryRepository implements ILogisticsRepository {
     for (final entry in map.entries) {
       await db.updateGlobalSetting(entry.key, entry.value, isSynced: true);
     }
+  }
+
+  /// Fetches latest GlobalSettings directly from MSSQL via API and caches them locally.
+  Future<Map<String, String>> fetchGlobalSettingsFromServer() async {
+    try {
+      final response = await _dio.get('Sync/global-settings');
+      if (response.data is Map) {
+        final map = <String, String>{};
+        (response.data as Map).forEach((k, v) {
+          if (k != null && v != null) {
+            map[k.toString()] = v.toString();
+          }
+        });
+        if (map.isNotEmpty) {
+          await _saveGlobalSettingsFromSync(map);
+        }
+        return map;
+      }
+    } catch (e) {
+      debugPrint('Failed to fetch global settings from server: $e');
+    }
+    return {};
   }
 
   @override
